@@ -1,6 +1,8 @@
 //! Every test builds a router, sends one request and looks only at the
 //! response's status, headers and body.
 
+use std::any::type_name;
+
 use axum::{
     Router,
     body::Body,
@@ -8,7 +10,7 @@ use axum::{
     response::Response,
     routing::get,
 };
-use htmx_rust::{Html, NoParent, Outlet, View, Views};
+use htmx_rust::{Html, Misdeclared, NoParent, Outlet, View, Views};
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
@@ -143,12 +145,17 @@ impl View for AlsoCatalogs {
     }
 }
 
-fn router() -> Router {
+fn views() -> Result<Router<App>, Misdeclared> {
     Router::new()
-        .view::<Catalogs>()
-        .view::<Archived>()
-        .view::<Entry>()
+        .view::<Catalogs>()?
+        .view::<Archived>()?
+        .view::<Entry>()?
         .view::<Featured>()
+}
+
+fn router() -> Router {
+    views()
+        .unwrap()
         .route("/health", get(|| async { "ok" }))
         .with_state(App { name: "Loom" })
 }
@@ -274,9 +281,17 @@ async fn a_query_string_that_repeats_a_path_parameter_is_rejected() {
 }
 
 #[test]
-#[should_panic(expected = "no field for the parameter {id} of its path: /unfilled/{id}")]
 fn a_path_parameter_without_a_field_is_an_error_at_startup() {
-    let _: Router<App> = Router::new().view::<Unfilled>();
+    let refused = Router::<App>::new().view::<Unfilled>().err();
+
+    assert_eq!(
+        refused,
+        Some(Misdeclared::ParameterWithoutField {
+            view: type_name::<Unfilled>(),
+            path: "/unfilled/{id}".into(),
+            parameter: "id".into(),
+        })
+    );
 }
 
 #[tokio::test]
@@ -297,7 +312,7 @@ async fn a_path_no_view_claims_is_not_found() {
 #[test]
 #[should_panic(expected = "/catalogs")]
 fn two_views_on_one_path_are_an_error_at_startup() {
-    let _: Router<App> = Router::new().view::<Catalogs>().view::<AlsoCatalogs>();
+    let _ = views().unwrap().view::<AlsoCatalogs>();
 }
 
 #[cfg(feature = "maud")]
@@ -339,6 +354,7 @@ mod with_maud {
     async fn maud_markup_becomes_html_and_holds_an_outlet() {
         let router = Router::new()
             .view::<Home>()
+            .unwrap()
             .with_state(App { name: "<Loom>" });
 
         let response = get_path(router, "/").await;

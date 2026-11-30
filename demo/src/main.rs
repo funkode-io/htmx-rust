@@ -1,10 +1,7 @@
 //! The demo app: what htmx-rust does, in unstyled HTML. The browser suite in
 //! `browser-tests` runs against it.
 
-use std::{
-    env, fs,
-    sync::{Arc, Mutex},
-};
+use std::{env, error::Error, fs, sync::Arc};
 
 use axum::{
     Router,
@@ -19,6 +16,7 @@ use axum::{
 use htmx_rust::{Html, NoParent, Outlet, View, Views};
 use maud::{DOCTYPE, html};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
 
 /// htmx 4, where `pnpm install` puts it.
 const HTMX: &str = concat!(
@@ -152,7 +150,7 @@ impl View for Catalogs {
 
     async fn render(&self, app: &App, _: Outlet) -> impl Into<Html> {
         let q = self.q.to_lowercase();
-        let store = app.lock().unwrap();
+        let store = app.lock().await;
         let found = store
             .catalogs
             .iter()
@@ -208,7 +206,7 @@ impl View for Catalog {
     const TITLE: &'static str = "Catalog";
 
     async fn render(&self, app: &App, _: Outlet) -> impl Into<Html> {
-        let store = app.lock().unwrap();
+        let store = app.lock().await;
         let catalog = store.catalogs.iter().find(|catalog| catalog.id == self.id);
         html! {
             @match catalog {
@@ -226,7 +224,7 @@ impl View for Catalog {
 /// themselves; until then the root view is rendered by hand.
 async fn start_catalog(State(app): State<App>) -> impl IntoResponse {
     let (catalog, name) = {
-        let mut store = app.lock().unwrap();
+        let mut store = app.lock().await;
         store.started += 1;
         let id = store.started;
         let name = format!("Catalog {id}");
@@ -261,23 +259,20 @@ async fn start_catalog(State(app): State<App>) -> impl IntoResponse {
 
 /// Removes a catalog and answers `303 See Other` to the collection.
 async fn remove_catalog(State(app): State<App>, Path(id): Path<u32>) -> Redirect {
-    app.lock()
-        .unwrap()
-        .catalogs
-        .retain(|catalog| catalog.id != id);
+    let mut store = app.lock().await;
+    store.catalogs.retain(|catalog| catalog.id != id);
     Redirect::to(&Catalogs::default().url())
 }
 
 #[tokio::main]
-async fn main() {
-    let htmx = fs::read_to_string(HTMX).unwrap_or_else(|error| {
-        panic!("{HTMX}: {error}; run `pnpm install` in the demo directory")
-    });
+async fn main() -> Result<(), Box<dyn Error>> {
+    let htmx = fs::read_to_string(HTMX)
+        .map_err(|error| format!("{HTMX}: {error}; run `pnpm install` in the demo directory"))?;
 
     let router = Router::new()
-        .view::<Home>()
-        .view::<Catalogs>()
-        .view::<Catalog>()
+        .view::<Home>()?
+        .view::<Catalogs>()?
+        .view::<Catalog>()?
         // Ordinary axum routes, beside the views.
         .route("/catalogs", post(start_catalog))
         .route("/catalogs/{id}/remove", post(remove_catalog))
@@ -288,9 +283,8 @@ async fn main() {
         .with_state(App::default());
 
     let port = env::var("PORT").unwrap_or_else(|_| "3000".into());
-    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}"))
-        .await
-        .unwrap();
-    println!("http://{}", listener.local_addr().unwrap());
-    axum::serve(listener, router).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
+    println!("http://{}", listener.local_addr()?);
+    axum::serve(listener, router).await?;
+    Ok(())
 }

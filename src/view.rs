@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{Html, url};
+use crate::{Html, url, url::Misdeclared};
 use chain::Chain;
 
 /// What one URL shows, nested in its [`Parent`](View::Parent).
@@ -151,7 +151,7 @@ pub struct Outlet {
 }
 
 /// Registers views on an [`axum::Router`], beside its ordinary routes.
-pub trait Views<S> {
+pub trait Views<S>: Sized {
     /// Answers GET requests to the view's path with the whole document: the
     /// view in its parent's outlet, and so on up to the root view.
     ///
@@ -160,25 +160,32 @@ pub trait Views<S> {
     /// parse into its fields, the answer is `400 Bad Request` and no view
     /// renders.
     ///
+    /// # Errors
+    ///
+    /// If the view's path has a parameter that no field of the view fills.
+    ///
     /// # Panics
     ///
-    /// If the path already answers GET requests, or has a parameter that no
-    /// field of the view fills.
-    fn view<V: View<State = S>>(self) -> Self;
+    /// If the path already answers GET requests: axum refuses the route.
+    fn view<V: View<State = S>>(self) -> Result<Self, Misdeclared>;
 }
 
 impl<S: Clone + Send + Sync + 'static> Views<S> for Router<S> {
-    fn view<V: View<State = S>>(self) -> Self {
-        url::check::<V>(&V::path());
-        self.route(
-            &V::path(),
-            get(
-                |State(state): State<S>, parameters: RawPathParams, RawQuery(query): RawQuery| async move {
-                    let views = V::parse(&url::fields(&parameters, query.as_deref()))
-                        .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
-                    let document = V::show(&views, &state, Html::default(), V::TITLE).await;
-                    Ok::<_, (StatusCode, String)>(axum::response::Html(String::from(document)))
-                },
+    fn view<V: View<State = S>>(self) -> Result<Self, Misdeclared> {
+        url::check_at_startup::<V>(&V::path())?;
+        Ok(
+            self.route(
+                &V::path(),
+                get(
+                    |State(state): State<S>,
+                     parameters: RawPathParams,
+                     RawQuery(query): RawQuery| async move {
+                        let views = V::parse(&url::fields(&parameters, query.as_deref()))
+                            .map_err(|error| (StatusCode::BAD_REQUEST, error.to_string()))?;
+                        let document = V::show(&views, &state, Html::default(), V::TITLE).await;
+                        Ok::<_, (StatusCode, String)>(axum::response::Html(String::from(document)))
+                    },
+                ),
             ),
         )
     }

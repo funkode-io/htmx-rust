@@ -1,7 +1,10 @@
 //! A value's fields, read from a URL and printed back as one. The two are
 //! inverse: what is printed here is parsed here.
 
-use std::any::type_name;
+use std::{
+    any::type_name,
+    fmt::{self, Display, Formatter},
+};
 
 use axum::extract::RawPathParams;
 use form_urlencoded::{Serializer, byte_serialize};
@@ -28,14 +31,39 @@ pub fn parse<T: DeserializeOwned>(fields: &str) -> Result<T, Error> {
     )))
 }
 
-/// Checks that every parameter of `path` has a field of `T` to fill it, so that
-/// a view that could not print its URL is found when it is registered. A type
-/// that does not name its fields (`#[serde(flatten)]`) is found when printed.
-///
-/// # Panics
-///
-/// If a parameter has no field of that name.
-pub fn check<T: DeserializeOwned>(path: &str) {
+/// Why an app cannot start: a view is declared so that its URL cannot be
+/// printed. Registering the view returns it, and nothing is served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Misdeclared {
+    /// A parameter of the view's path has no field to fill it.
+    ParameterWithoutField {
+        view: &'static str,
+        path: String,
+        parameter: String,
+    },
+}
+
+impl Display for Misdeclared {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ParameterWithoutField {
+                view,
+                path,
+                parameter,
+            } => write!(
+                formatter,
+                "{view} has no field for the parameter {{{parameter}}} of its path: {path}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Misdeclared {}
+
+/// Checks that every parameter of `path` has a field of `T` to fill it, when a
+/// view is registered. A type that does not name its fields
+/// (`#[serde(flatten)]`) is not checked.
+pub fn check_at_startup<T: DeserializeOwned>(path: &str) -> Result<(), Misdeclared> {
     /// Takes the names of the fields a type asks for, and nothing else.
     struct Names<'a>(&'a mut Option<&'static [&'static str]>);
 
@@ -73,18 +101,18 @@ pub fn check<T: DeserializeOwned>(path: &str) {
 
     let mut names = None;
     let _ = T::deserialize(Names(&mut names));
-    let Some(names) = names else { return };
-    let parameters = path
-        .split('{')
-        .skip(1)
-        .filter_map(|rest| rest.split_once('}'));
-    for (parameter, _) in parameters {
-        assert!(
-            names.contains(&parameter),
-            "{} has no field for the parameter {{{parameter}}} of its path: {path}",
-            type_name::<T>()
-        );
+    let Some(names) = names else { return Ok(()) };
+    let parameters = path.split('{').skip(1);
+    for parameter in parameters.filter_map(|rest| Some(rest.split_once('}')?.0)) {
+        if !names.contains(&parameter) {
+            return Err(Misdeclared::ParameterWithoutField {
+                view: type_name::<T>(),
+                path: path.into(),
+                parameter: parameter.into(),
+            });
+        }
     }
+    Ok(())
 }
 
 /// Prints `path` with its parameters filled from the fields of `value` that

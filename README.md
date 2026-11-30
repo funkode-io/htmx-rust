@@ -72,12 +72,16 @@ impl View for Catalog {
     }
 }
 
+# fn main() -> Result<(), htmx_rust::Misdeclared> {
+// Registering a view that is declared wrongly returns an error.
 let router: Router = Router::new()
-    .view::<Catalogs>()
-    .view::<Catalog>()
+    .view::<Catalogs>()?
+    .view::<Catalog>()?
     .with_state(App);
 
 assert_eq!(Catalog { id: 7, q: None }.url(), "/catalogs/7");
+# Ok(())
+# }
 ```
 
 A view derives serde's `Serialize` and `Deserialize`: that is how its fields are read from a URL and printed back. A URL that does not parse into the fields, such as `/catalogs/seven`, is answered with `400 Bad Request` and no view runs.
