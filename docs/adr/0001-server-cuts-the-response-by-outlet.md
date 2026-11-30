@@ -12,4 +12,4 @@ One URL must show the same thing on a click and on a refresh. Every in-app link 
 
 - By default a link fills the root view's outlet. A view that draws its own navigation may name a narrower outlet on it.
 - An outlet needs an id, or the server cannot tell which one was named.
-- What is sent for an outlet is exactly the representation of the views inside it, so a nested view answers a tab click with its own content, navigation included, and nothing of its ancestors.
+- What is sent for an outlet is exactly the views inside it, so a click on a tab is answered with the view of that tab's resource, navigation included, and nothing of the views around it.
