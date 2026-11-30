@@ -2,133 +2,222 @@
 
 Server-rendered Rust web apps with [htmx](https://htmx.org) and [axum](https://github.com/tokio-rs/axum), built on how the web already works: every URL names a resource, the server answers with HTML, and links and forms are the only way to move.
 
-**Status: early. Views nest to any depth and are served as whole documents, and a view's fields are parsed from its URL and printed back as one; the rest of the design is written down, not built.**
+**Status: early. Resources nest to any depth and are answered as whole documents, GET and POST each through a controller and a presenter; a resource's fields are parsed from its URL and printed back as one. The rest of the design is written down, not built.**
+
+A request is answered by four pieces, each with one job:
+
+| Piece | What it does |
+|---|---|
+| **Resource** | What a URL names: its part of the path, its fields, and the resource it is nested in. |
+| **Controller** | Answers one method on a resource: receives the request and calls one use case of the application. The only piece that waits and that can meet a failure. |
+| **Presenter** | Turns the use case's result, an error included, into an outcome: a status, a `Location`, and a view when there is something to show. |
+| **View** | A value that holds what it draws, and a function that draws it. It knows nothing of the request, the use case or the views around it. |
 
 ```rust
-use axum::Router;
-use htmx_rust::{Html, NoParent, Outlet, ViewPath, View, Views};
+use axum::{Router, http::{StatusCode, request::Parts}};
+use htmx_rust::{
+    Get, Html, NoParent, Outcome, Outlet, PresentGet, Resource, ResourcePath, Resources, View,
+};
 use maud::{DOCTYPE, html};
 use serde::{Deserialize, Serialize};
 
+/// The application. Its use cases know nothing of HTTP.
 #[derive(Clone)]
 struct App;
 
-/// The root view: the whole document, around its outlet. It has no parent
-/// and no path.
+impl App {
+    async fn catalog_name(&self, catalog_id: u32) -> Option<&'static str> {
+        (catalog_id == 7).then_some("Spring teas")
+    }
+
+    async fn items(&self, _catalog_id: u32, _named_like: Option<&str>) -> Vec<&'static str> {
+        vec!["Sencha", "Darjeeling"]
+    }
+}
+
+/// The root resource, at `/`. It has no parent and no part of the path.
 #[derive(Default, Serialize, Deserialize)]
-struct Document;
+struct Site;
+
+impl Resource for Site {
+    type Parent = NoParent;
+}
+
+impl Get for Site {
+    type State = App;
+    type ReadModel = ();
+
+    async fn get(_: &ResourcePath<Self>, _: &Parts, _: &App) {}
+}
+
+impl PresentGet for Site {
+    fn present(_: &ResourcePath<Self>, _: (), _nested: bool) -> Outcome {
+        // A link is the path of a resource value, so it cannot point at a
+        // route that does not exist: this one is `/catalogs/7`.
+        Outcome::ok(Document {
+            teas: Catalog { catalog_id: 7 }.path(),
+        })
+    }
+}
+
+/// The view of the root resource: the whole document, around its outlet.
+struct Document {
+    teas: ResourcePath<Catalog>,
+}
 
 impl View for Document {
-    type State = App;
-    type Parent = NoParent;
-
-    async fn render(_: &ViewPath<Self>, _: &App, outlet: Outlet) -> impl Into<Html> {
+    fn render(&self, outlet: Outlet) -> impl Into<Html> {
         html! {
             (DOCTYPE)
             title { (outlet.title) }
+            nav { a href=(self.teas) { "Spring teas" } }
             main id=(outlet.id) { (outlet.content) }
         }
     }
 }
 
-/// What `/catalogs` shows, in the root view's outlet.
+/// What `/catalogs/7` names. A resource's fields are what its own part of the
+/// URL carries: here the `{catalog_id}` of its part of the path.
 #[derive(Serialize, Deserialize)]
-struct Catalogs;
+struct Catalog {
+    catalog_id: u32,
+}
 
-impl View for Catalogs {
+impl Resource for Catalog {
+    type Parent = Site;
+    const PATH: &'static str = "/catalogs/{catalog_id}";
+}
+
+/// The controller: it calls the use case and hands on what it answered.
+impl Get for Catalog {
     type State = App;
-    type Parent = Document;
-    const PATH: &'static str = "/catalogs";
-    const TITLE: &'static str = "Catalogs";
+    type ReadModel = Option<&'static str>;
 
-    async fn render(_: &ViewPath<Self>, _: &App, _: Outlet) -> impl Into<Html> {
-        let teas = Catalog { catalog_id: 7, q: Some("tea".into()) };
-        html! {
-            h1 { "Catalogs" }
-            // A link is the path of a view value, so it cannot point at a
-            // route that does not exist: this one is `/catalogs/7?q=tea`.
-            a href=(teas.path()) { "The teas of catalog 7" }
+    async fn get(at: &ResourcePath<Self>, _: &Parts, app: &App) -> Option<&'static str> {
+        app.catalog_name(at.catalog_id).await
+    }
+}
+
+/// The presenter: it says what that means for the reader.
+impl PresentGet for Catalog {
+    fn present(at: &ResourcePath<Self>, name: Option<&'static str>, nested: bool) -> Outcome {
+        match name {
+            None => Outcome::new(StatusCode::NOT_FOUND).view(NotFound { what: "catalog" }),
+            // The request names a resource nested in this one: this view goes around it.
+            Some(name) if nested => Outcome::ok(CatalogView { name }),
+            // The request names the catalog alone: its items are what to see.
+            Some(_) => Outcome::see_other(&at.to(Items { q: None })),
         }
     }
 }
 
-/// What `/catalogs/7?q=tea` shows. A view's fields are what its own part of
-/// the URL carries.
-#[derive(Serialize, Deserialize)]
-struct Catalog {
-    /// The `{catalog_id}` of its part of the path.
-    catalog_id: u32,
-    /// Any other field is in the query string.
-    q: Option<String>,
+struct CatalogView {
+    name: &'static str,
 }
 
-impl View for Catalog {
-    type State = App;
-    type Parent = Document;
-    const PATH: &'static str = "/catalogs/{catalog_id}";
-    const TITLE: &'static str = "Catalog";
-
-    /// A view renders at the path it is shown at, and reads its fields from it.
-    async fn render(at: &ViewPath<Self>, _: &App, outlet: Outlet) -> impl Into<Html> {
+impl View for CatalogView {
+    fn render(&self, outlet: Outlet) -> impl Into<Html> {
         html! {
-            h1 { "Catalog " (at.catalog_id) }
-            // The path of a view nested in this one: `/catalogs/7/items/3?q=tea`.
-            a href=(at.to(Item { item_id: 3 })) { "Its third item" }
+            h1 { (self.name) }
             section id=(outlet.id) { (outlet.content) }
         }
     }
 }
 
-/// What `/catalogs/7/items/3` shows, in the outlet of the catalog's view: a
-/// view names the view it is nested in, and its part of the path follows that
-/// one's. It holds nothing of its parent.
-#[derive(Serialize, Deserialize)]
-struct Item {
-    item_id: u32,
+/// A view like any other, which any presenter can choose.
+struct NotFound {
+    what: &'static str,
 }
 
-impl View for Item {
-    type State = App;
-    type Parent = Catalog;
-    const PATH: &'static str = "/items/{item_id}";
-    const TITLE: &'static str = "Item";
+impl View for NotFound {
+    fn title(&self) -> String {
+        "Not found".into()
+    }
 
-    async fn render(at: &ViewPath<Self>, _: &App, _: Outlet) -> impl Into<Html> {
-        // The path above this one: its parent's fields, and the views beside it.
-        let catalog = at.parent();
-        html! {
-            h2 { "Item " (at.item_id) " of catalog " (catalog.catalog_id) }
-            a href=(catalog.to(Item { item_id: at.item_id + 1 })) { "Next" }
-        }
+    fn render(&self, _: Outlet) -> impl Into<Html> {
+        html! { p { "There is no such " (self.what) "." } }
     }
 }
 
+/// What `/catalogs/7/items?q=sen` names, nested in the catalog: a resource
+/// names the one it is nested in, and its part of the path follows that one's.
+/// It holds nothing of its parent. Any field that is not a parameter of the
+/// path is in the query string.
+#[derive(Serialize, Deserialize)]
+struct Items {
+    q: Option<String>,
+}
+
+impl Resource for Items {
+    type Parent = Catalog;
+    const PATH: &'static str = "/items";
+}
+
+impl Get for Items {
+    type State = App;
+    type ReadModel = Vec<&'static str>;
+
+    async fn get(at: &ResourcePath<Self>, _: &Parts, app: &App) -> Vec<&'static str> {
+        // The path above this one holds its parent's fields.
+        app.items(at.parent().catalog_id, at.q.as_deref()).await
+    }
+}
+
+impl PresentGet for Items {
+    fn present(_: &ResourcePath<Self>, items: Vec<&'static str>, _nested: bool) -> Outcome {
+        Outcome::ok(ItemsView { items })
+    }
+}
+
+struct ItemsView {
+    items: Vec<&'static str>,
+}
+
+impl View for ItemsView {
+    fn title(&self) -> String {
+        "Items".into()
+    }
+
+    fn render(&self, _: Outlet) -> impl Into<Html> {
+        html! { ul { @for item in &self.items { li { (item) } } } }
+    }
+}
+
+# fn main() -> Result<(), htmx_rust::Misdeclared> {
+// Registering a resource that is declared wrongly returns an error.
 let router: Router = Router::new()
-    .view::<Catalogs>()
-    .view::<Catalog>()
-    .view::<Item>()
+    .get::<Site>()?
+    .get::<Catalog>()?
+    .get::<Items>()?
     .with_state(App);
 
-// A path starts at a view whose ancestors carry nothing (the root view is its
-// `Default`) and goes down from there. It prints as the URL.
-let catalog: ViewPath<Catalog> = Catalog { catalog_id: 7, q: None }.path();
-let item: ViewPath<Item> = catalog.to(Item { item_id: 3 });
+// A path starts at a resource whose ancestors carry nothing (the root resource
+// is its `Default`) and goes down from there. It prints as the URL.
+let catalog: ResourcePath<Catalog> = Catalog { catalog_id: 7 }.path();
+let items: ResourcePath<Items> = catalog.to(Items { q: Some("sen".into()) });
 assert_eq!(catalog.to_string(), "/catalogs/7");
-assert_eq!(item.to_string(), "/catalogs/7/items/3");
+assert_eq!(items.to_string(), "/catalogs/7/items?q=sen");
+# Ok(())
+# }
 ```
 
-A view derives serde's `Serialize` and `Deserialize`: that is how its fields are read from a URL and printed back. A URL that does not parse into the fields, such as `/catalogs/seven`, is answered with `400 Bad Request` and no view runs.
+For `GET /catalogs/7/items` the library asks each resource down the path, from the root: `Site`, `Catalog`, `Items`, each through its own controller and presenter, and puts each view in the outlet of the one above. The first outcome that is not `200` with a view is the response: `GET /catalogs/9/items` answers `404` with "There is no such catalog." drawn inside the document, and the items are never asked for. `GET /catalogs/7` answers `303` to `/catalogs/7/items`.
 
-Nesting is declared, never read from the path: `/catalogs/7` extends `/catalogs`, and is still shown beside it in the root view's outlet, because `Catalog` names `Document` as its parent. An outlet's id is made of the names of the views down to it (`document-outlet`, `document-catalog-outlet`, …): a `-` joins the views and a `_` joins the words of one view's name, so no two outlets of a document share one.
+A POST has a controller and a presenter of its own (`Post`, `PresentPost`) on the resource the form posts to. The command runs first. An outcome with nothing to show, such as `303`, is sent as it is; one with a view, such as `409` with the form and its errors, is drawn inside the views of the resources around, which are asked as for a GET.
 
-A URL is never written by hand. It is a `ViewPath`: a view value and, above it, the path of its parent. What the compiler refuses:
+A resource derives serde's `Serialize` and `Deserialize`: that is how its fields are read from a URL and printed back. A URL that does not parse into the fields, such as `/catalogs/seven`, is answered with `400 Bad Request` and no controller runs.
 
-- `Item { item_id: 3 }.path()`: its parent, `Catalog`, needs a value. Only a view whose ancestors all derive `Default` starts a path.
-- `Catalogs.path().to(Item { item_id: 3 })`: `Item` is not nested in `Catalogs`.
+Nesting is declared, never read from the path, and it is declared between resources: a view knows nothing of it. An outlet's id is made of the names of the resources down to it (`site-outlet`, `site-catalog-outlet`, …): a `-` joins the resources and a `_` joins the words of one resource's name, so no two outlets of a document share one.
 
-What stops the app when a view is registered: a parameter in a view's `PATH` with no field of that view, a field named as one of an ancestor's, and a nested view with no `PATH`. Every view on the way down is read from the same URL, so a name is used once on the way: `catalog_id` and `item_id`, not `id` twice.
+A URL is never written by hand. It is a `ResourcePath`: a resource value and, above it, the path of its parent. What the compiler refuses:
 
-A view is a resource with one address, its own: a view nested in another adds a part to the path. Only the root view has none, being the document around every other view. What needs no address is not a view: a function that draws markup, or a region.
+- `Items { q: None }.path()`: its parent, `Catalog`, needs a value. Only a resource whose ancestors all derive `Default` starts a path.
+- `Site.path().to(Items { q: None })`: `Items` is not nested in `Site`.
+- Registering `Items` when `Catalog` has no GET controller and presenter: the page around the items could not be drawn.
+
+What registering a resource refuses with an error, so that the app does not start: a parameter in a resource's `PATH` with no field of that resource, a field named as one of an ancestor's, and a nested resource that adds no part to the path. Every resource on the way down is read from the same URL, so a name is used once on the way: `catalog_id` and `item_id`, not `id` twice.
+
+A resource has one address, its own: a resource nested in another adds a part to the path, and only the root resource, at `/`, has none. What needs no address is not a resource: a view that any presenter can choose, a function that draws markup, or a region.
 
 ## REST, as it was meant
 
@@ -137,16 +226,16 @@ REST describes the web of pages, links and forms. htmx-rust holds an app to its 
 | REST constraint | In htmx-rust |
 |---|---|
 | **Stateless**: a request carries all that is needed to understand it | The URL is the state. Nothing about what the browser shows lives in a session or in JavaScript memory. |
-| **Identification of resources** | Every view has its own URL, and a URL always shows the same view, on a click and on a refresh. |
+| **Identification of resources** | Every resource has its own URL, and a URL always names the same resource, on a click and on a refresh. |
 | **Manipulation through representations** | The server sends HTML: the resource itself, ready to show, not data for the browser to assemble. |
 | **Self-descriptive messages** | Real status codes. A missing resource is a 404 drawn where the resource would have been. |
-| **Hypermedia as the engine of application state** | Plain `<a href>` links and plain forms. A link is the path of a typed view, never a string put together, so it cannot point at a route that does not exist. |
+| **Hypermedia as the engine of application state** | Plain `<a href>` links and plain forms. A link is the path of a typed resource, never a string put together, so it cannot point at a route that does not exist. |
 | **Cache** | One URL can answer with the whole document or with one part of it; every response says so (`Vary`), so caches stay correct. |
 | **Code on demand** (optional) | htmx is an enhancement. Every page and action works without JavaScript. |
 
 ## Principles
 
-- **URL as state.** A link opens a view, or a view nested inside it, and the address bar always says what is on screen.
+- **URL as state.** A link opens a resource, or one nested inside it, and the address bar always says what is on screen.
 - **Convention over configuration.** Sensible defaults first; every one of them can be overridden.
 - **The server leads.** The server decides what each response contains; the browser shows it.
 - **Unopinionated core.** The core writes no HTML and chooses no styling. [maud](https://maud.lambda.xyz) is supported out of the box and can be switched off.
@@ -178,7 +267,6 @@ pnpm test
 ## Planned
 
 - The server sending only the outlet a request names
-- Forms
 - Regions: parts of a page refreshed on their own
 - File-system routing
 - A starter with a layout and base components

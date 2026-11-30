@@ -113,3 +113,14 @@ test('links between nested views change the address and what is shown inside the
     await expectItemsWithNoneOpen(page, summerTeas);
   });
 });
+
+test('a catalog that does not exist is not found, inside the document, and its tab is not shown', async ({
+  page,
+}) => {
+  const answer = await page.goto('/catalogs/99/tags');
+
+  expect(answer?.status()).toBe(404);
+  await expect(page).toHaveTitle('Not found');
+  await expect(catalogOutlet(page)).toHaveText('There is no catalog 99.');
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveText(['Home', 'Catalogs']);
+});

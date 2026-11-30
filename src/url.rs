@@ -1,7 +1,10 @@
 //! A value's fields, read from a URL and printed back as one. The two are
 //! inverse: what is printed here is parsed here.
 
-use std::any::type_name;
+use std::{
+    any::type_name,
+    fmt::{self, Display, Formatter},
+};
 
 use axum::extract::RawPathParams;
 use form_urlencoded::{Serializer, byte_serialize};
@@ -28,21 +31,67 @@ pub fn parse<T: DeserializeOwned>(fields: &str) -> Result<T, Error> {
     )))
 }
 
-/// Checks one view of a chain when it is registered: that every parameter of
-/// its `part` of the path has a field of `T` to fill it, and that none of its
-/// fields has the name of a field `seen` in an ancestor, since every view on a
-/// chain is read from the same fields of the URL.
-///
-/// # Panics
-///
-/// If a parameter has no field of that name, a field's name was `seen`, or `T`
-/// does not name its fields: it is not a struct, or has a flattened field. The
-/// panic stops the app from starting; this is not called while a request is
-/// served.
-pub fn check_at_startup<T: DeserializeOwned>(
-    part: &str,
-    seen: &mut Vec<(&'static str, &'static str)>,
-) {
+/// Why an app cannot start: a resource is declared so that its URL cannot be
+/// read or printed. Registering the resource returns it, and nothing is served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Misdeclared {
+    /// The resource is not a struct with named fields, or none; or one of its
+    /// fields is flattened.
+    FieldsNotNamed { resource: &'static str },
+    /// A parameter of the resource's part of the path has no field to fill it.
+    ParameterWithoutField {
+        resource: &'static str,
+        parameter: String,
+    },
+    /// A resource and one it is nested in have a field of the same name, and
+    /// both are read from the same fields of the URL.
+    FieldNamedTwice {
+        resource: &'static str,
+        ancestor: &'static str,
+        field: &'static str,
+    },
+    /// A resource nested in another adds no part to the path, so its address
+    /// would be its parent's.
+    NoPartOfThePath { resource: &'static str },
+}
+
+impl Display for Misdeclared {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FieldsNotNamed { resource } => write!(
+                formatter,
+                "{resource} does not name its fields: a resource is a struct with named fields, \
+                 or none, and none of them flattened"
+            ),
+            Self::ParameterWithoutField {
+                resource,
+                parameter,
+            } => write!(
+                formatter,
+                "{resource} has no field for the parameter {{{parameter}}} of its part of the path"
+            ),
+            Self::FieldNamedTwice {
+                resource,
+                ancestor,
+                field,
+            } => write!(
+                formatter,
+                "{resource} and {ancestor}, which it is nested in, both have a field named \
+                 {field}: a name is used once on the way down"
+            ),
+            Self::NoPartOfThePath { resource } => write!(
+                formatter,
+                "{resource} has no part of the path: a resource nested in another adds its own \
+                 part, so that its address is its own"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Misdeclared {}
+
+/// The names of the fields `T` asks for, when it is a struct that names them.
+fn field_names<T: DeserializeOwned>() -> Option<&'static [&'static str]> {
     /// Takes the names of the fields a type asks for, and nothing else.
     struct Names<'a>(&'a mut Option<&'static [&'static str]>);
 
@@ -78,43 +127,44 @@ pub fn check_at_startup<T: DeserializeOwned>(
         }
     }
 
-    let view = type_name::<T>();
     let mut names = None;
     let _ = T::deserialize(Names(&mut names));
-    // Stops the app from starting when a view is not a struct with named
-    // fields. Runs only when a view is registered, never while a request is
-    // served.
-    let Some(names) = names else {
-        panic!(
-            "{view} does not name its fields: a view is a struct with named fields, or none, \
-             and none of them flattened"
-        )
-    };
-    let parameters = part.split('{').skip(1);
-    for parameter in parameters.filter_map(|rest| Some(rest.split_once('}')?.0)) {
-        // Stops the app from starting when a parameter of the path has no
-        // field to fill it. Runs only when a view is registered, never while a
-        // request is served.
-        assert!(
-            names.contains(&parameter),
-            "{view} has no field for the parameter {{{parameter}}} of its part of the path: {part}"
-        );
-    }
-    for &name in names {
-        if let Some((_, ancestor)) = seen.iter().find(|(seen, _)| *seen == name) {
-            // Stops the app from starting when a view and one it is nested in
-            // have a field of the same name. Runs only when a view is
-            // registered, never while a request is served.
-            panic!(
-                "{view} and {ancestor}, which it is nested in, both have a field named \
-                 {name}: a name is used once on the way down"
-            );
-        }
-        seen.push((name, view));
-    }
+    names
 }
 
-/// Adds a view's `part` to the `path` of its ancestors. A last `/` gives way to
+/// Checks one resource of a chain when it is registered: that every parameter
+/// of its `part` of the path has a field of `T` to fill it, and that none of
+/// its fields has the name of a field `seen` in an ancestor, since every
+/// resource on a chain is read from the same fields of the URL.
+pub fn check_at_startup<T: DeserializeOwned>(
+    part: &str,
+    seen: &mut Vec<(&'static str, &'static str)>,
+) -> Result<(), Misdeclared> {
+    let resource = type_name::<T>();
+    let names = field_names::<T>().ok_or(Misdeclared::FieldsNotNamed { resource })?;
+    let parameters = part.split('{').skip(1);
+    for parameter in parameters.filter_map(|rest| Some(rest.split_once('}')?.0)) {
+        if !names.contains(&parameter) {
+            return Err(Misdeclared::ParameterWithoutField {
+                resource,
+                parameter: parameter.into(),
+            });
+        }
+    }
+    for &field in names {
+        if let Some(&(_, ancestor)) = seen.iter().find(|(seen, _)| *seen == field) {
+            return Err(Misdeclared::FieldNamedTwice {
+                resource,
+                ancestor,
+                field,
+            });
+        }
+        seen.push((field, resource));
+    }
+    Ok(())
+}
+
+/// Adds a resource's `part` to the `path` of its ancestors. A last `/` gives way to
 /// a part that starts with one, and a path that is still empty is `/`.
 pub fn join(path: &mut String, part: &str) {
     if part.starts_with('/') && path.ends_with('/') {
@@ -126,7 +176,7 @@ pub fn join(path: &mut String, part: &str) {
     }
 }
 
-/// Prints one view of a chain into the `path` of its chain, which starts as
+/// Prints one resource of a chain into the `path` of its chain, which starts as
 /// the route the router matches: fills the parameters that the fields of
 /// `value` name, and adds its other fields to `query`. So the path printed is
 /// the route with its parameters filled, whatever the values.
@@ -151,7 +201,7 @@ pub fn print<T: Serialize>(value: &T, path: &mut String, query: &mut Serializer<
 }
 
 /// Reads fields as `serde_html_form` does, and also into a type that has none
-/// (`struct Home;`), whatever the URL carries.
+/// (`struct Home;`, or `()`), whatever the URL carries.
 struct Fields<'de>(serde_html_form::Deserializer<'de>);
 
 impl<'de> Deserializer<'de> for Fields<'de> {
@@ -169,9 +219,13 @@ impl<'de> Deserializer<'de> for Fields<'de> {
         visitor.visit_unit()
     }
 
+    fn deserialize_unit<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        visitor.visit_unit()
+    }
+
     forward_to_deserialize_any! {
         bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
-        bytes byte_buf option unit newtype_struct seq tuple tuple_struct map
+        bytes byte_buf option newtype_struct seq tuple tuple_struct map
         struct enum identifier ignored_any
     }
 }

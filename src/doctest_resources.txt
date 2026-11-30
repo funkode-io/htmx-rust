@@ -1,0 +1,31 @@
+# use htmx_rust::{NoParent, Resource};
+# use serde::{Deserialize, Serialize};
+#
+# #[derive(Default, Serialize, Deserialize)]
+# struct Document;
+#
+# impl Resource for Document {
+#     type Parent = NoParent;
+# }
+#
+# #[derive(Serialize, Deserialize)]
+# struct Catalog {
+#     catalog_id: u32,
+#     page: Option<u32>,
+# }
+#
+# impl Resource for Catalog {
+#     type Parent = Document;
+#     const PATH: &'static str = "/catalogs/{catalog_id}";
+# }
+#
+# #[derive(Serialize, Deserialize)]
+# struct Item {
+#     item_id: u32,
+# }
+#
+# impl Resource for Item {
+#     type Parent = Catalog;
+#     const PATH: &'static str = "/items/{item_id}";
+# }
+#
