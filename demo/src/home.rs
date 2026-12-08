@@ -3,7 +3,7 @@ use htmx_rust::{
     Answer, Get, Html, Outlet, Related, Relation, Resource, ResourceUrl, ResourceUrlAsText,
     UntypedUrl, UrlPattern, View,
 };
-use maud::{DOCTYPE, Markup, html};
+use maud::{DOCTYPE, Markup, PreEscaped, html};
 
 use crate::{
     clinic::Clinic,
@@ -94,6 +94,7 @@ impl View for HomeView {
                     meta charset="utf-8";
                     meta name="viewport" content="width=device-width, initial-scale=1";
                     title { (outlet.title_of_innermost_view()) }
+                    style { (PreEscaped(include_str!("home.css"))) }
                 }
                 body {
                     header {
