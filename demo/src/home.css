@@ -8,26 +8,29 @@
   --bar: #0b5a56;
   --lift: #30736f;
   --on-bar: #fff;
+  --measure: 44rem;
+  --link-inset: 0.75rem;
 }
 body { margin: 0; font: 1rem/1.5 system-ui, sans-serif; color: var(--ink); background: var(--page); }
 header {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem;
-  padding: 0.5rem max(0.25rem, 50% - 22.75rem); background: var(--bar);
+  padding: 0.5rem max(0.25rem, 50% - var(--measure) / 2 - var(--link-inset)); background: var(--bar);
 }
 header a, nav[aria-label="Pages"] a { color: var(--on-bar); text-decoration: none; }
-header a { display: block; padding: 0.35rem 0.75rem; border-radius: 99px; }
+header a { display: block; padding: 0.35rem var(--link-inset); border-radius: 99px; }
 header > a { font-size: 1.25rem; font-weight: 700; }
 nav ul { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
 header nav a:hover, nav[aria-label="Pages"] a:hover { background: var(--lift); }
 a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 header a:focus-visible { outline-color: var(--on-bar); }
-main { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+main { max-width: var(--measure); margin: 0 auto; padding: 1.5rem 1rem 3rem; }
 h1 { margin: 0; color: var(--sea); }
 h1 + p { margin: 0 0 1.5rem; }
 main > ul {
   margin: 0 0 1.5rem; padding: 0; list-style: none;
   background: var(--row); border: 1px solid var(--line); border-radius: 8px;
 }
+main > ul:empty { display: none; }
 main > ul li { padding: 0.75rem 1rem; }
 main > ul li + li { border-top: 1px solid var(--line); }
 main > ul a { color: var(--sea); font-weight: 600; }
