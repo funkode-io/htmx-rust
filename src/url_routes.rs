@@ -51,8 +51,8 @@ where
     /// their view draws.
     ///
     /// If the use case's result gives an `up`, that view is drawn inside the view at the `up`
-    /// URL. [`drawing_views_inside_one_another`](crate::drawing_views_inside_one_another), which
-    /// the app puts around its router, does this; without it, a result that gives an `up` is
+    /// URL. [`drawing_views_inside_one_another`](crate::DrawViewsInsideOneAnother), the last
+    /// call the app makes on its router, does this; without it, a result that gives an `up` is
     /// answered `500`.
     ///
     /// Which route answers a request that two could is axum's to say, not the library's.

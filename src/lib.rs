@@ -27,4 +27,4 @@ pub use url_parameter::{UrlParameter, UrlParameterOrOptionOfOne, UrlParameters};
 pub use url_pattern::UrlPattern;
 pub use url_routes::{UrlRoutes, UrlRoutesAtOnePlace};
 pub use view::{Outlet, View};
-pub use way_up::{MOST_VIEWS_ONE_INSIDE_ANOTHER, drawing_views_inside_one_another};
+pub use way_up::{DrawViewsInsideOneAnother, MOST_VIEWS_ONE_INSIDE_ANOTHER};

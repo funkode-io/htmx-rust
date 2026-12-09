@@ -13,8 +13,8 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use htmx_rust::{
-    Answer, Get, Html, MOST_VIEWS_ONE_INSIDE_ANOTHER, Outlet, Related, Relation, Resource,
-    ResourceUrl, UntypedUrl, UrlPattern, UrlRoutes, View, drawing_views_inside_one_another,
+    Answer, DrawViewsInsideOneAnother, Get, Html, MOST_VIEWS_ONE_INSIDE_ANOTHER, Outlet, Related,
+    Relation, Resource, ResourceUrl, UntypedUrl, UrlPattern, UrlRoutes, View,
 };
 use proptest::prelude::*;
 use support::UrnThatFailsToPrint;
@@ -538,12 +538,11 @@ fn routes_of_every_url_type() -> UrlRoutes<Clinic> {
 }
 
 fn app_of(clinic: &Clinic) -> Router {
-    drawing_views_inside_one_another(
-        routes_of_every_url_type()
-            .router()
-            .unwrap()
-            .with_state(clinic.clone()),
-    )
+    routes_of_every_url_type()
+        .router()
+        .unwrap()
+        .with_state(clinic.clone())
+        .drawing_views_inside_one_another()
 }
 
 async fn status_and_html_answered_to(app: &Router, request: Request<Body>) -> (StatusCode, String) {
@@ -715,11 +714,10 @@ fn app_where_a_doctor_is_shown_only_to_who_says_who_asks(clinic: &Clinic) -> Rou
         .layer(middleware::from_fn(
             ask_who_does_not_say_who_asks_to_sign_in,
         ));
-    drawing_views_inside_one_another(
-        routes_open_to_all
-            .merge(routes_of_who_says_who_asks)
-            .with_state(clinic.clone()),
-    )
+    routes_open_to_all
+        .merge(routes_of_who_says_who_asks)
+        .with_state(clinic.clone())
+        .drawing_views_inside_one_another()
 }
 
 #[tokio::test]
@@ -792,15 +790,14 @@ async fn say_where_it_answered_and_keep_only_an_appointment_out_of_caches(
 #[tokio::test]
 async fn the_client_receives_the_document_with_the_headers_answered_to_the_url_it_requested_but_for_those_of_the_body()
  {
-    let app = drawing_views_inside_one_another(
-        routes_of_every_url_type()
-            .router()
-            .unwrap()
-            .layer(middleware::from_fn(
-                say_where_it_answered_and_keep_only_an_appointment_out_of_caches,
-            ))
-            .with_state(Clinic::new()),
-    );
+    let app = routes_of_every_url_type()
+        .router()
+        .unwrap()
+        .layer(middleware::from_fn(
+            say_where_it_answered_and_keep_only_an_appointment_out_of_caches,
+        ))
+        .with_state(Clinic::new())
+        .drawing_views_inside_one_another();
 
     let request = Request::get("/doctors/7/appointments/3")
         .body(Body::empty())
@@ -844,15 +841,14 @@ async fn lead_away_from_the_home_once_its_route_answered(
 
 #[tokio::test]
 async fn an_answer_a_layer_made_other_than_200_at_the_outermost_up_is_what_the_client_receives() {
-    let app = drawing_views_inside_one_another(
-        routes_of_every_url_type()
-            .router()
-            .unwrap()
-            .layer(middleware::from_fn(
-                lead_away_from_the_home_once_its_route_answered,
-            ))
-            .with_state(Clinic::new()),
-    );
+    let app = routes_of_every_url_type()
+        .router()
+        .unwrap()
+        .layer(middleware::from_fn(
+            lead_away_from_the_home_once_its_route_answered,
+        ))
+        .with_state(Clinic::new())
+        .drawing_views_inside_one_another();
 
     let request = Request::get("/doctors/7").body(Body::empty()).unwrap();
     let answer = app.oneshot(request).await.unwrap();
@@ -876,15 +872,14 @@ async fn refuse_an_appointment_once_its_route_answered(
 #[tokio::test]
 async fn an_answer_a_layer_made_other_than_200_is_what_the_client_receives_with_no_up_asked() {
     let clinic = Clinic::new();
-    let app = drawing_views_inside_one_another(
-        routes_of_every_url_type()
-            .router()
-            .unwrap()
-            .layer(middleware::from_fn(
-                refuse_an_appointment_once_its_route_answered,
-            ))
-            .with_state(clinic.clone()),
-    );
+    let app = routes_of_every_url_type()
+        .router()
+        .unwrap()
+        .layer(middleware::from_fn(
+            refuse_an_appointment_once_its_route_answered,
+        ))
+        .with_state(clinic.clone())
+        .drawing_views_inside_one_another();
 
     let answer = status_and_html_answered_to_get(&app, "/doctors/7/appointments/3").await;
 

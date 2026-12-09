@@ -22,12 +22,12 @@ use crate::{Html, Outlet, UntypedUrl, View};
 /// such as one that leads back to where it started, is answered `500`.
 pub const MOST_VIEWS_ONE_INSIDE_ANOTHER: usize = 16;
 
-/// `app`, with each view it answers drawn inside the views on its way up: the view at the `up`
-/// of what the use case returned, then the view at the `up` of that one, until one gives no
-/// `up`.
+/// The last call an app makes on its router: each view it answers is then drawn inside the
+/// views on its way up. The view at the `up` of what the use case returned, then the view at
+/// the `up` of that one, until one gives no `up`.
 ///
-/// Each `up` is asked of `app` as a GET of its own, with the headers of the request that was
-/// sent, so the routes and the layers of `app` answer it as they answer a client. What they
+/// Each `up` is asked of the app as a GET of its own, with the headers of the request that was
+/// sent, so the routes and the layers of the app answer it as they answer a client. What they
 /// answer that is no view of the library, such as the redirect of a layer that asks to sign in
 /// or the `404` of a URL with no route, is what the client receives, and so is an answer a
 /// layer made other than `200`. axum's `OriginalUri` stays the URL the client requested.
@@ -38,19 +38,29 @@ pub const MOST_VIEWS_ONE_INSIDE_ANOTHER: usize = 16;
 ///
 /// ```
 /// use axum::Router;
-/// use htmx_rust::{UrlRoutes, drawing_views_inside_one_another};
+/// use htmx_rust::{DrawViewsInsideOneAnother, UrlRoutes};
 ///
 /// # fn main() -> Result<(), htmx_rust::UrlRoutesAtOnePlace> {
-/// let app: Router = drawing_views_inside_one_another(UrlRoutes::new().router()?.with_state(()));
+/// let app: Router = UrlRoutes::new()
+///     .router()?
+///     .with_state(())
+///     .drawing_views_inside_one_another();
 /// # Ok(())
 /// # }
 /// ```
 ///
-/// A layer added to what this returns runs once for a request, and not for an `up`.
-pub fn drawing_views_inside_one_another(app: Router) -> Router {
-    Router::new()
-        .fallback_service(app)
-        .layer(middleware::from_fn(answer_inside_the_views_on_the_way_up))
+/// A layer added after this call runs once for a request, and not for an `up`.
+pub trait DrawViewsInsideOneAnother {
+    /// This app, with each view it answers drawn inside the views on its way up.
+    fn drawing_views_inside_one_another(self) -> Router;
+}
+
+impl DrawViewsInsideOneAnother for Router {
+    fn drawing_views_inside_one_another(self) -> Router {
+        Router::new()
+            .fallback_service(self)
+            .layer(middleware::from_fn(answer_inside_the_views_on_the_way_up))
+    }
 }
 
 /// In the extensions of a request: the views on the way up of what answers it are drawn.
@@ -176,7 +186,7 @@ fn request_of_the_up_or_answer_to_the_client(
 /// What a route answers to a GET with what `view` draws: in the outlet the request holds when
 /// it asks for an `up`, and with nothing inside when it is the request a client sent. When
 /// `up_url` is given, what it draws is left in the answer for
-/// [`drawing_views_inside_one_another`] to draw inside the view at that URL.
+/// [`DrawViewsInsideOneAnother`] to draw inside the view at that URL.
 ///
 /// `500` when what `view` draws does not hold what is drawn inside it, and when `up_url` is
 /// given and nothing draws the views on the way up.

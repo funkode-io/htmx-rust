@@ -13,7 +13,7 @@ use axum::Router;
 use clinic::Clinic;
 use doctors::DoctorsUrl;
 use home::HomeUrl;
-use htmx_rust::{UrlRoutes, UrlRoutesAtOnePlace, drawing_views_inside_one_another};
+use htmx_rust::{DrawViewsInsideOneAnother, UrlRoutes, UrlRoutesAtOnePlace};
 use tokio::{net::TcpListener, runtime::Runtime};
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -27,11 +27,10 @@ async fn serve(clinic: Clinic) -> Result<(), Box<dyn Error>> {
 }
 
 fn router_of(clinic: Clinic) -> Result<Router, UrlRoutesAtOnePlace> {
-    Ok(drawing_views_inside_one_another(
-        UrlRoutes::new()
-            .route_get_to::<HomeUrl>()
-            .route_get_to::<DoctorsUrl>()
-            .router()?
-            .with_state(clinic),
-    ))
+    Ok(UrlRoutes::new()
+        .route_get_to::<HomeUrl>()
+        .route_get_to::<DoctorsUrl>()
+        .router()?
+        .with_state(clinic)
+        .drawing_views_inside_one_another())
 }

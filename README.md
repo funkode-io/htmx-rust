@@ -14,7 +14,7 @@ The library decides neither precedence nor exclusivity between routes: axum does
 2. The use case returns a **resource**: a read model, an aggregate, an entity. A resource says where it is found and what can be reached from it: its canonical URL (`Resource`), and its related URLs (`Related`), each by a relation such as the library's `Relation::NEXT` or the app's own `CANCEL`.
 3. A **presenter** turns the result, an error included, into a status, a `Location` and a view when there is something to show.
 4. A **view** is a type that holds the resources the presenter gives it, and draws them: their state and their URLs. It is pure: it does not wait and cannot fail. It gives its title, and says where its outlet is: the one place where another view is drawn inside it, and what it draws there when none is (`Outlet`).
-5. The library draws that view inside the views around it: when the resource gives an `up` (`Relation::UP`), the library asks the app for that URL as a GET of its own, so its routes and its layers answer it, draws the view in the outlet of the one answered, and so on until no `up` is given. The app puts `drawing_views_inside_one_another` around its router for that. With htmx it will send only the part a click asked for.
+5. The library draws that view inside the views around it: when the resource gives an `up` (`Relation::UP`), the library asks the app for that URL as a GET of its own, so its routes and its layers answer it, draws the view in the outlet of the one answered, and so on until no `up` is given. The app ends its router with `.drawing_views_inside_one_another()` for that. With htmx it will send only the part a click asked for.
 
 ## REST, as it was meant
 

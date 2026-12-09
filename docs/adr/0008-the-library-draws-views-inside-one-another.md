@@ -10,7 +10,7 @@ A view places its outlet in its own markup, with what it draws there when no vie
 
 What the app answers for an `up` that is no view, such as the redirect of a layer that asks to sign in or the `404` of a URL with no route, is the answer the client receives, and so is an answer a layer made other than `200`. axum's `OriginalUri` stays the URL the client requested, so such a layer can lead back to it. The document is sent with the headers answered to the URL requested, but for those that describe the body, and with the `Vary` of both: the client asked for that URL, and the views around it only complete the page.
 
-The app puts what follows the way up around its router, once (`drawing_views_inside_one_another`): what is inside it answers every `up`, and a layer outside it runs once for the request. A way up that cannot be drawn is known only while the app runs, and answers `500`: an `up` when nothing around the router follows it, or one that prints no URI; a view on the way up whose HTML does not hold what is drawn inside it; and more than 16 views one inside another, which a way up that leads back to itself always is.
+The app ends its router with the call that follows the way up (`drawing_views_inside_one_another`): what is added before it answers every `up`, and a layer added after it runs once for the request. A way up that cannot be drawn is known only while the app runs, and answers `500`: an `up` when the router does not end with that call, or one that prints no URI; a view on the way up whose HTML does not hold what is drawn inside it; and more than 16 views one inside another, which a way up that leads back to itself always is.
 
 ## Considered Options
 
