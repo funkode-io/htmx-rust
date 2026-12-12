@@ -47,7 +47,10 @@ The home links to the search of all doctors and of each specialty (`/doctors?spe
 
 ## Contributing
 
-Run `git config core.hooksPath .githooks` once. Every push then runs the checks that CI runs.
+Run `git config core.hooksPath .githooks` once. Then:
+
+- Every push runs the checks that CI runs.
+- `git worktree add` gives the new worktree a copy-on-write copy of the primary checkout's `target/`, so its first build compiles only the workspace's crates. The primary checkout must have been built: with no `target/` there, nothing is copied.
 
 ## Documentation
 

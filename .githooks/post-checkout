@@ -1,0 +1,33 @@
+#!/bin/sh
+previous_head=${1-}
+
+a_worktree_is_being_created() {
+  case $previous_head in
+    '' | *[!0]*) return 1 ;;
+  esac
+}
+
+in_a_linked_worktree() {
+  [ "$(git rev-parse --path-format=absolute --git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ]
+}
+
+copy_on_write_keeping_modification_times() {
+  case $(uname -s) in
+    Darwin) cp -cRp "$1" "$2" ;;
+    *) cp -Rp --reflink=auto "$1" "$2" ;;
+  esac
+}
+
+seed_target_of_new_worktree_from_primary_checkout() {
+  new_worktree=$(git rev-parse --show-toplevel) || return 0
+  primary_checkout=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)") || return 0
+  [ -d "$primary_checkout/target" ] || return 0
+  [ ! -e "$new_worktree/target" ] || return 0
+  copy_on_write_keeping_modification_times "$primary_checkout/target" "$new_worktree/target" 2>/dev/null ||
+    rm -rf "$new_worktree/target"
+}
+
+if a_worktree_is_being_created && in_a_linked_worktree; then
+  seed_target_of_new_worktree_from_primary_checkout
+fi
+exit 0
