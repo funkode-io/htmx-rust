@@ -2,10 +2,10 @@
 name = "htmx-rust"
 version = "0.0.2"
 edition = "2024"
+rust-version = "1.95"
 license = "MIT"
 description = "Server-rendered Rust web apps enhanced with htmx, built on HTTP and REST"
 repository = "https://github.com/funkode-io/htmx-rust"
-homepage = "https://github.com/funkode-io/htmx-rust"
 readme = "README.md"
 keywords = ["htmx", "maud", "ssr", "web", "axum"]
 categories = ["web-programming"]
@@ -15,6 +15,7 @@ default = ["maud"]
 maud = ["dep:maud"]
 
 [dependencies]
+actionable-error = "0.1"
 axum = { version = "0.8", default-features = false, features = ["original-uri"] }
 itoa = "1"
 maud = { version = "0.27", optional = true }

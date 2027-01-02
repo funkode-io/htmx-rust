@@ -1,3 +1,5 @@
+use htmx_rust::actionable_error::Error;
+
 use crate::{
     doctor::Doctor,
     doctors::{DoctorsFound, DoctorsSearch},
@@ -22,11 +24,26 @@ impl Clinic {
         Self { name, doctors }
     }
 
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
     pub async fn home(&self) -> Home {
         Home {
             clinic: self.name,
             specialties: &Specialty::ALL,
         }
+    }
+
+    pub async fn find_doctor(&self, doctor: u64) -> Result<Doctor, Error> {
+        self.doctors
+            .iter()
+            .find(|of_the_clinic| of_the_clinic.doctor == doctor)
+            .copied()
+            .ok_or_else(|| {
+                Error::not_found(format!("doctor {doctor} was not found"))
+                    .with_operation("find_doctor")
+            })
     }
 
     pub async fn find_doctors(&self, search: DoctorsSearch) -> DoctorsFound {

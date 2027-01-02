@@ -1,5 +1,10 @@
+mod answered;
+mod clinic_failure_page;
+mod status_of_each_kind;
+
 use std::sync::{Arc, Mutex};
 
+use answered::answered;
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -12,12 +17,15 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
 };
+use clinic_failure_page::{ClinicFailurePage, in_the_failure_page};
 use htmx_rust::{
-    Answer, DrawViewsInsideOneAnother, Get, Html, MOST_VIEWS_ONE_INSIDE_ANOTHER, Outlet,
+    Answer, DrawViewsInsideOneAnother, Failure, Get, Html, MOST_VIEWS_ONE_INSIDE_ANOTHER, Outlet,
     PrintedUrl, Related, Relation, Resource, ResourceUrl, ResourceUrlAsText, UrlPattern, UrlRoutes,
     View,
+    actionable_error::{Error, ErrorKind},
 };
 use proptest::prelude::*;
+use status_of_each_kind::{A_MESSAGE_THAT_HTML_READS_AS_TEXT, a_kind_and_its_status};
 use tower::ServiceExt;
 
 const WHO_ASKS: &str = "who-asks";
@@ -26,9 +34,17 @@ const A_PATIENT: &str = "a patient";
 #[derive(Clone)]
 struct Clinic {
     visiting_doctors: Vec<u64>,
+    doctor_it_fails_to_find: Option<DoctorTheClinicFailsToFind>,
     folders: Vec<Folder>,
     use_cases_asked: Arc<Mutex<Vec<UseCaseAsked>>>,
     requests_received: Arc<Mutex<Vec<RequestReceived>>>,
+}
+
+#[derive(Clone)]
+struct DoctorTheClinicFailsToFind {
+    doctor: u64,
+    kind_of_the_error: ErrorKind,
+    message_of_the_error: String,
 }
 
 /// A request as a controller received it: what it is for, and what axum's `OriginalUri` holds.
@@ -69,6 +85,7 @@ impl Clinic {
     fn new() -> Self {
         Self {
             visiting_doctors: Vec::new(),
+            doctor_it_fails_to_find: None,
             folders: Vec::new(),
             use_cases_asked: Arc::default(),
             requests_received: Arc::default(),
@@ -87,6 +104,45 @@ impl Clinic {
             visiting_doctors: vec![doctor],
             ..self
         }
+    }
+
+    fn where_the_doctor_left(self, doctor: u64) -> Self {
+        self.that_fails_to_find_the_doctor_with(
+            doctor,
+            ErrorKind::NotFound,
+            &message_that_the_doctor_left(doctor),
+        )
+    }
+
+    fn that_fails_to_find_the_doctor_with(
+        self,
+        doctor: u64,
+        kind_of_the_error: ErrorKind,
+        message_of_the_error: &str,
+    ) -> Self {
+        Self {
+            doctor_it_fails_to_find: Some(DoctorTheClinicFailsToFind {
+                doctor,
+                kind_of_the_error,
+                message_of_the_error: message_of_the_error.to_owned(),
+            }),
+            ..self
+        }
+    }
+
+    fn find_doctor(&self, doctor: u64) -> Result<Doctor, Error> {
+        if let Some(it_fails_to_find) = &self.doctor_it_fails_to_find
+            && it_fails_to_find.doctor == doctor
+        {
+            return Err(Error::new(
+                it_fails_to_find.kind_of_the_error,
+                &it_fails_to_find.message_of_the_error,
+            ));
+        }
+        Ok(Doctor {
+            doctor,
+            only_visits_the_clinic: self.visiting_doctors.contains(&doctor),
+        })
     }
 
     fn keep_use_case_asked(&self, asked_for: String, request: &Parts) {
@@ -138,9 +194,9 @@ impl Get for HomeUrl {
     type Resource = Home;
     type View = HomeView;
 
-    async fn get(self, request: &Parts, clinic: &Clinic) -> Home {
+    async fn get(self, request: &Parts, clinic: &Clinic) -> Result<Home, Failure> {
         clinic.keep_use_case_asked("home".to_owned(), request);
-        Home
+        Ok(Home)
     }
 
     fn present(home: Home) -> Answer<HomeView> {
@@ -199,12 +255,9 @@ impl Get for DoctorUrl {
     type Resource = Doctor;
     type View = DoctorView;
 
-    async fn get(self, request: &Parts, clinic: &Clinic) -> Doctor {
+    async fn get(self, request: &Parts, clinic: &Clinic) -> Result<Doctor, Failure> {
         clinic.keep_use_case_asked(format!("doctor {}", self.doctor), request);
-        Doctor {
-            doctor: self.doctor,
-            only_visits_the_clinic: clinic.visiting_doctors.contains(&self.doctor),
-        }
+        Ok(clinic.find_doctor(self.doctor)?)
     }
 
     fn present(doctor: Doctor) -> Answer<DoctorView> {
@@ -285,15 +338,15 @@ impl Get for DoctorAppointmentUrl {
     type Resource = DoctorAppointment;
     type View = DoctorAppointmentView;
 
-    async fn get(self, request: &Parts, clinic: &Clinic) -> DoctorAppointment {
+    async fn get(self, request: &Parts, clinic: &Clinic) -> Result<DoctorAppointment, Failure> {
         clinic.keep_use_case_asked(
             format!("appointment {} of doctor {}", self.appointment, self.doctor),
             request,
         );
-        DoctorAppointment {
+        Ok(DoctorAppointment {
             doctor: self.doctor,
             appointment: self.appointment,
-        }
+        })
     }
 
     fn present(appointment: DoctorAppointment) -> Answer<DoctorAppointmentView> {
@@ -385,9 +438,9 @@ impl Get for FolderUrl {
     type Resource = Folder;
     type View = FolderView;
 
-    async fn get(self, request: &Parts, clinic: &Clinic) -> Folder {
+    async fn get(self, request: &Parts, clinic: &Clinic) -> Result<Folder, Failure> {
         clinic.keep_use_case_asked(folder_asked_for(&self.name, self.shelf.as_deref()), request);
-        clinic
+        Ok(clinic
             .folders
             .iter()
             .find(|folder| folder.name == self.name)
@@ -396,7 +449,7 @@ impl Get for FolderUrl {
                 name: self.name,
                 is_in: None,
                 is_closed: false,
-            })
+            }))
     }
 
     fn present(folder: Folder) -> Answer<FolderView> {
@@ -509,8 +562,8 @@ impl ResourceUrl for UrlTheAppRoutesNothingTo {
     fn parameters(&self) {}
 }
 
-fn routes_of_every_url_type() -> UrlRoutes<Clinic> {
-    UrlRoutes::new()
+fn routes_of_every_url_type() -> UrlRoutes<Clinic, ClinicFailurePage> {
+    UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<HomeUrl>()
         .route_get_to::<DoctorUrl>()
         .route_get_to::<DoctorAppointmentUrl>()
@@ -682,12 +735,12 @@ async fn ask_who_does_not_say_who_asks_to_sign_in(
 }
 
 fn app_where_a_doctor_is_shown_only_to_who_says_who_asks(clinic: &Clinic) -> Router {
-    let routes_open_to_all = UrlRoutes::new()
+    let routes_open_to_all = UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<HomeUrl>()
         .route_get_to::<DoctorAppointmentUrl>()
         .router()
         .unwrap();
-    let routes_of_who_says_who_asks = UrlRoutes::new()
+    let routes_of_who_says_who_asks = UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<DoctorUrl>()
         .router()
         .unwrap()
@@ -767,39 +820,57 @@ async fn say_where_it_answered_and_keep_only_an_appointment_out_of_caches(
     answer
 }
 
-#[tokio::test]
-async fn the_client_receives_the_document_with_the_headers_answered_to_the_url_it_requested_but_for_those_of_the_body()
- {
-    let app = routes_of_every_url_type()
+fn app_whose_layer_says_where_it_answered_and_keeps_only_an_appointment_out_of_caches(
+    clinic: Clinic,
+) -> Router {
+    routes_of_every_url_type()
         .router()
         .unwrap()
         .layer(middleware::from_fn(
             say_where_it_answered_and_keep_only_an_appointment_out_of_caches,
         ))
-        .with_state(Clinic::new())
-        .drawing_views_inside_one_another();
+        .with_state(clinic)
+        .drawing_views_inside_one_another()
+}
+
+fn values_of_header(answer: &Response, name: &str) -> Vec<String> {
+    answer
+        .headers()
+        .get_all(name)
+        .iter()
+        .map(|value| value.to_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_client_receives_the_document_with_the_headers_answered_to_the_url_it_requested_but_for_those_of_the_body()
+ {
+    let app = app_whose_layer_says_where_it_answered_and_keeps_only_an_appointment_out_of_caches(
+        Clinic::new(),
+    );
 
     let request = Request::get("/doctors/7/appointments/3")
         .body(Body::empty())
         .unwrap();
     let answer = app.oneshot(request).await.unwrap();
 
-    let headers_of = |name: &str| -> Vec<String> {
-        answer
-            .headers()
-            .get_all(name)
-            .iter()
-            .map(|value| value.to_str().unwrap().to_owned())
-            .collect()
-    };
-    assert_eq!(headers_of(CACHE_CONTROL.as_str()), ["no-store"]);
-    assert_eq!(headers_of(ANSWERED_AT), ["/doctors/7/appointments/3"]);
     assert_eq!(
-        headers_of(CONTENT_TYPE.as_str()),
+        values_of_header(&answer, CACHE_CONTROL.as_str()),
+        ["no-store"]
+    );
+    assert_eq!(
+        values_of_header(&answer, ANSWERED_AT),
+        ["/doctors/7/appointments/3"]
+    );
+    assert_eq!(
+        values_of_header(&answer, CONTENT_TYPE.as_str()),
         ["text/html; charset=utf-8"]
     );
-    assert_eq!(headers_of(ETAG.as_str()), ["/"]);
-    assert_eq!(headers_of(VARY.as_str()), ["cookie", "accept-encoding"]);
+    assert_eq!(values_of_header(&answer, ETAG.as_str()), ["/"]);
+    assert_eq!(
+        values_of_header(&answer, VARY.as_str()),
+        ["cookie", "accept-encoding"]
+    );
     let body = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
     assert_eq!(body, APPOINTMENT_3_INSIDE_DOCTOR_7_INSIDE_THE_HOME);
 }
@@ -962,11 +1033,103 @@ async fn a_view_on_the_way_up_that_asks_what_is_inside_it_and_does_not_draw_it_a
     assert_get_answers_500_with_nothing_drawn(&app, "/folders/notes").await;
 }
 
-fn answered<Answered>(request_answered: impl Future<Output = Answered>) -> Answered {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
+fn message_that_the_doctor_left(doctor: u64) -> String {
+    format!("doctor {doctor} left the clinic")
+}
+
+fn that_the_doctor_left_in_the_failure_page(doctor: u64) -> String {
+    in_the_failure_page(
+        "Not Found",
+        &format!("<p>{}</p>", message_that_the_doctor_left(doctor)),
+    )
+}
+
+#[tokio::test]
+async fn a_use_case_that_fails_at_the_url_requested_is_answered_in_the_failure_page_alone() {
+    let clinic = Clinic::new().where_the_doctor_left(9);
+    let app = app_of(&clinic);
+
+    let (status, html) = status_and_html_answered_to_get(&app, "/doctors/9").await;
+
+    assert_eq!(
+        (status, html),
+        (
+            StatusCode::NOT_FOUND,
+            that_the_doctor_left_in_the_failure_page(9)
+        )
+    );
+    assert_eq!(clinic.use_cases_asked(), [asked_for("doctor 9")]);
+}
+
+#[tokio::test]
+async fn a_use_case_that_fails_at_an_up_answers_its_status_and_its_failure_alone_and_no_use_case_above_is_asked()
+ {
+    let clinic = Clinic::new().where_the_doctor_left(9);
+    let app = app_of(&clinic);
+
+    let (status, html) = status_and_html_answered_to_get(&app, "/doctors/9/appointments/5").await;
+
+    assert_eq!(
+        (status, html),
+        (
+            StatusCode::NOT_FOUND,
+            that_the_doctor_left_in_the_failure_page(9)
+        )
+    );
+    assert_eq!(
+        clinic.use_cases_asked(),
+        [
+            asked_for("appointment 5 of doctor 9"),
+            asked_for("doctor 9")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_failure_at_an_up_is_sent_whole_with_its_own_headers_and_none_answered_before_it() {
+    let app = app_whose_layer_says_where_it_answered_and_keeps_only_an_appointment_out_of_caches(
+        Clinic::new().where_the_doctor_left(9),
+    );
+
+    let request = Request::get("/doctors/9/appointments/5")
+        .body(Body::empty())
+        .unwrap();
+    let answer = app.oneshot(request).await.unwrap();
+
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        values_of_header(&answer, CACHE_CONTROL.as_str()),
+        ["public"]
+    );
+    assert_eq!(values_of_header(&answer, ANSWERED_AT), ["/doctors/9"]);
+    assert_eq!(
+        values_of_header(&answer, CONTENT_TYPE.as_str()),
+        ["text/html; charset=utf-8"]
+    );
+    assert_eq!(values_of_header(&answer, ETAG.as_str()), ["/doctors/9"]);
+    assert_eq!(
+        values_of_header(&answer, VARY.as_str()),
+        ["accept-encoding"]
+    );
+}
+
+#[tokio::test]
+async fn a_use_case_that_fails_is_answered_in_the_failure_page_by_an_app_that_does_not_draw_views_inside_one_another()
+ {
+    let app = routes_of_every_url_type()
+        .router()
         .unwrap()
-        .block_on(request_answered)
+        .with_state(Clinic::new().where_the_doctor_left(9));
+
+    let (status, html) = status_and_html_answered_to_get(&app, "/doctors/9").await;
+
+    assert_eq!(
+        (status, html),
+        (
+            StatusCode::NOT_FOUND,
+            that_the_doctor_left_in_the_failure_page(9)
+        )
+    );
 }
 
 proptest! {
@@ -989,6 +1152,28 @@ proptest! {
                  <h1>Doctor {doctor}</h1><section><p>Appointment {appointment}</p></section>\
                  </main></body></html>"
             )
+        );
+    }
+
+    #[test]
+    fn a_use_case_that_fails_at_an_up_answers_the_status_of_its_kind_with_what_its_error_displays_alone_and_asks_nothing_above(
+        (kind, status_of_the_kind) in a_kind_and_its_status(),
+        message in A_MESSAGE_THAT_HTML_READS_AS_TEXT,
+    ) {
+        let clinic = Clinic::new().that_fails_to_find_the_doctor_with(9, kind, &message);
+        let app = app_of(&clinic);
+        let displayed = Error::new(kind, message).to_string();
+
+        let (status, html) = answered(status_and_html_answered_to_get(&app, "/doctors/9/appointments/5"));
+
+        prop_assert_eq!(status, status_of_the_kind);
+        prop_assert_eq!(
+            html,
+            in_the_failure_page(&kind.to_string(), &format!("<p>{displayed}</p>"))
+        );
+        prop_assert_eq!(
+            clinic.use_cases_asked(),
+            [asked_for("appointment 5 of doctor 9"), asked_for("doctor 9")]
         );
     }
 

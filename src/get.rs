@@ -1,6 +1,6 @@
 use axum::http::request::Parts;
 
-use crate::{Answer, Resource, ResourceUrl, View};
+use crate::{Answer, Failure, Resource, ResourceUrl, View};
 
 /// What answers GET at a URL: its controller and its presenter.
 ///
@@ -8,7 +8,7 @@ use crate::{Answer, Resource, ResourceUrl, View};
 ///
 /// ```compile_fail,E0277
 /// use axum::http::request::Parts;
-/// use htmx_rust::{Answer, Get, Html, Outlet, ResourceUrl, UrlPattern, View};
+/// use htmx_rust::{Answer, Failure, Get, Html, Outlet, ResourceUrl, UrlPattern, View};
 ///
 /// pub struct DoctorsUrl;
 ///
@@ -43,8 +43,8 @@ use crate::{Answer, Resource, ResourceUrl, View};
 ///     type Resource = Doctors;
 ///     type View = DoctorsView;
 ///
-///     async fn get(self, _request: &Parts, _state: &()) -> Doctors {
-///         Doctors
+///     async fn get(self, _request: &Parts, _state: &()) -> Result<Doctors, Failure> {
+///         Ok(Doctors)
 ///     }
 ///
 ///     fn present(doctors: Doctors) -> Answer<DoctorsView> {
@@ -55,17 +55,21 @@ use crate::{Answer, Resource, ResourceUrl, View};
 pub trait Get: ResourceUrl {
     /// What the app's use cases are called on.
     type State;
-    /// What the use case returns.
+    /// What the use case returns when it does not fail.
     type Resource: Resource;
     type View: View;
 
     /// The controller: receives its URL, calls one use case, and is the only piece that waits.
+    /// It returns the resource the use case returned, or a [`Failure`] when the use case
+    /// failed, which `?` makes from the error. The library then answers the status of that
+    /// error's kind, with the failure drawn in the app's [`FailurePage`](crate::FailurePage),
+    /// and calls no presenter.
     fn get(
         self,
         request: &Parts,
         state: &Self::State,
-    ) -> impl Future<Output = Self::Resource> + Send;
+    ) -> impl Future<Output = Result<Self::Resource, Failure>> + Send;
 
-    /// The presenter: turns what the use case returned into an answer.
+    /// The presenter: turns the resource the use case returned into an answer.
     fn present(resource: Self::Resource) -> Answer<Self::View>;
 }

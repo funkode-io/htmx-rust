@@ -1,6 +1,6 @@
 use axum::http::request::Parts;
 use htmx_rust::{
-    Answer, Get, Html, Outlet, PrintedUrl, Related, Relation, Resource, ResourceUrl,
+    Answer, Failure, Get, Html, Outlet, PrintedUrl, Related, Relation, Resource, ResourceUrl,
     ResourceUrlAsText, UrlPattern, View,
 };
 use maud::html;
@@ -86,8 +86,8 @@ impl Get for DoctorsUrl {
     type Resource = DoctorsFound;
     type View = DoctorsFoundView;
 
-    async fn get(self, _request: &Parts, clinic: &Clinic) -> DoctorsFound {
-        clinic.find_doctors(self.search()).await
+    async fn get(self, _request: &Parts, clinic: &Clinic) -> Result<DoctorsFound, Failure> {
+        Ok(clinic.find_doctors(self.search()).await)
     }
 
     fn present(found: DoctorsFound) -> Answer<DoctorsFoundView> {

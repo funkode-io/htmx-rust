@@ -1,4 +1,4 @@
-/// What a presenter gives for a request.
+/// What a presenter answers a request with.
 pub struct Answer<V> {
     view: V,
 }

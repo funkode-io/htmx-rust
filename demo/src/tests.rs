@@ -89,7 +89,7 @@ async fn canonical_url_of_what_the_search_at_finds(clinic: &Clinic, url: &str) -
     let (request, ()) = Request::get(url).body(()).unwrap().into_parts();
     let url_of_the_search =
         DoctorsUrl::from_path_and_query(request.uri.path(), request.uri.query()).unwrap();
-    let found = url_of_the_search.get(&request, clinic).await;
+    let found = url_of_the_search.get(&request, clinic).await.unwrap();
     found.canonical_url().printed().to_string()
 }
 
@@ -129,6 +129,13 @@ fn drawn_in_the_outlet_of_the_home(html: &str) -> &str {
 
 fn drawn_around_the_outlet_of_the_home_but_for_the_title(html: &str) -> String {
     drawn_without(&drawn_without(html, "main"), "title")
+}
+
+fn drawn_by_the_layout_alone(html: &str) -> String {
+    drawn_without(
+        &drawn_around_the_outlet_of_the_home_but_for_the_title(html),
+        "header",
+    )
 }
 
 async fn links_drawn_in_the_outlet_of_the_home_at(clinic: &Clinic, url: &str) -> Vec<Link> {
@@ -398,6 +405,75 @@ async fn page_zero_answers_404() {
     let (status, _) = answer_of_get(&clinic, "/doctors?page=0").await;
 
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_doctor_is_drawn_inside_the_home_with_its_specialty_and_its_name_as_the_title() {
+    let clinic = clinic_whose_doctors_numbered_from_1_are_of(&[Cardiology, Dermatology]);
+    let home = html_drawn_at(&clinic, "/").await;
+    let html = html_drawn_at(&clinic, "/doctors/2").await;
+
+    assert_eq!(
+        drawn_in_the_outlet_of_the_home(&html),
+        "<h1>Doctor 2</h1><p>Dermatology</p>"
+    );
+    assert_eq!(text_drawn_in(&html, "title"), Some("Doctor 2"));
+    assert_eq!(
+        drawn_around_the_outlet_of_the_home_but_for_the_title(&html),
+        drawn_around_the_outlet_of_the_home_but_for_the_title(&home)
+    );
+}
+
+#[tokio::test]
+async fn the_url_of_each_doctor_a_search_links_to_answers_200_with_that_doctor() {
+    let clinic = clinic_with_cardiologists(DOCTORS_ON_A_PAGE);
+
+    for doctor in links_drawn_in_the_outlet_of_the_home_at(&clinic, "/doctors").await {
+        let html = html_drawn_at(&clinic, &doctor.url).await;
+
+        assert_eq!(text_drawn_in(&html, "h1"), Some(doctor.text.as_str()));
+    }
+}
+
+#[tokio::test]
+async fn a_doctor_the_clinic_does_not_have_answers_404_with_the_failure_and_its_title() {
+    let clinic = clinic_with_cardiologists(1);
+
+    let (status, html) = answer_of_get(&clinic, "/doctors/99").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(text_drawn_in(&html, "title"), Some("Not Found"));
+    assert_eq!(
+        text_drawn_in(&html, "main"),
+        Some("<h1>Not Found</h1><p>doctor 99 was not found</p>")
+    );
+}
+
+#[tokio::test]
+async fn the_failure_page_draws_the_name_of_the_clinic_and_no_link() {
+    let clinic = clinic_with_cardiologists(1);
+
+    let (_, html) = answer_of_get(&clinic, "/doctors/99").await;
+
+    assert_eq!(
+        text_drawn_in(&html, "header"),
+        Some(format!("<strong>{SEASIDE_CLINIC}</strong>").as_str())
+    );
+    assert_eq!(links_drawn_in(&html), []);
+}
+
+#[tokio::test]
+async fn the_failure_page_shares_its_layout_with_the_home() {
+    let clinic = clinic_with_cardiologists(1);
+    let home = html_drawn_at(&clinic, "/").await;
+
+    let (_, failure) = answer_of_get(&clinic, "/doctors/99").await;
+
+    assert!(failure.starts_with("<!DOCTYPE html>"), "{failure}");
+    assert_eq!(
+        drawn_by_the_layout_alone(&failure),
+        drawn_by_the_layout_alone(&home)
+    );
 }
 
 fn url_of_the_search(specialty: Option<Specialty>, page: u64) -> String {

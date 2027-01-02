@@ -1,13 +1,14 @@
 use axum::http::request::Parts;
 use htmx_rust::{
-    Answer, Get, Html, Outlet, PrintedUrl, Related, Relation, Resource, ResourceUrl,
+    Answer, Failure, Get, Html, Outlet, PrintedUrl, Related, Relation, Resource, ResourceUrl,
     ResourceUrlAsText, UrlPattern, View,
 };
-use maud::{DOCTYPE, Markup, PreEscaped, html};
+use maud::{Markup, html};
 
 use crate::{
     clinic::Clinic,
     doctors::{self, DOCTORS, DoctorsUrl},
+    layout::document,
     specialty::Specialty,
 };
 
@@ -30,8 +31,8 @@ impl Get for HomeUrl {
     type Resource = Home;
     type View = HomeView;
 
-    async fn get(self, _request: &Parts, clinic: &Clinic) -> Home {
-        clinic.home().await
+    async fn get(self, _request: &Parts, clinic: &Clinic) -> Result<Home, Failure> {
+        Ok(clinic.home().await)
     }
 
     fn present(home: Home) -> Answer<HomeView> {
@@ -87,31 +88,21 @@ impl View for HomeView {
 
     fn draw(&self, outlet: &Outlet) -> Html {
         let home = &self.0;
-        html! {
-            (DOCTYPE)
-            html lang="en" {
-                head {
-                    meta charset="utf-8";
-                    meta name="viewport" content="width=device-width, initial-scale=1";
-                    title { (outlet.title_of_innermost_view()) }
-                    style { (PreEscaped(include_str!("home.css"))) }
+        document(
+            outlet.title_of_innermost_view(),
+            html! {
+                a href=(home.canonical_url().printed()) { (home.clinic) }
+                (links_to_each_search_of(home))
+            },
+            html! {
+                @if let Some(drawn_inside) = outlet.drawn_inside() {
+                    (drawn_inside)
+                } @else {
+                    h1 { (home.clinic) }
+                    p { "The links above search its doctors." }
                 }
-                body {
-                    header {
-                        a href=(home.canonical_url().printed()) { (home.clinic) }
-                        (links_to_each_search_of(home))
-                    }
-                    main {
-                        @if let Some(drawn_inside) = outlet.drawn_inside() {
-                            (drawn_inside)
-                        } @else {
-                            h1 { (home.clinic) }
-                            p { "The links above search its doctors." }
-                        }
-                    }
-                }
-            }
-        }
+            },
+        )
         .into()
     }
 }

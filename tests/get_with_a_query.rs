@@ -1,14 +1,19 @@
+mod answered;
+mod clinic_failure_page;
+
 use std::sync::{Arc, Mutex};
 
+use answered::answered;
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
     http::{Request, StatusCode, header::LOCATION, request::Parts},
     response::Response,
 };
+use clinic_failure_page::ClinicFailurePage;
 use htmx_rust::{
-    Answer, Get, Html, Outlet, Related, Resource, ResourceUrl, ResourceUrlAsText, UrlPattern,
-    UrlRoutes, View,
+    Answer, Failure, Get, Html, Outlet, Related, Resource, ResourceUrl, ResourceUrlAsText,
+    UrlPattern, UrlRoutes, View,
 };
 use proptest::prelude::*;
 use tower::ServiceExt;
@@ -114,10 +119,10 @@ impl Get for DoctorAppointmentsUrl {
     type Resource = AppointmentsFound;
     type View = AppointmentsFoundView;
 
-    async fn get(self, request: &Parts, clinic: &Clinic) -> AppointmentsFound {
+    async fn get(self, request: &Parts, clinic: &Clinic) -> Result<AppointmentsFound, Failure> {
         clinic.search_appointments(&self);
         clinic.keep_the_query_of(request);
-        AppointmentsFound { search: self }
+        Ok(AppointmentsFound { search: self })
     }
 
     fn present(appointments_found: AppointmentsFound) -> Answer<AppointmentsFoundView> {
@@ -126,7 +131,7 @@ impl Get for DoctorAppointmentsUrl {
 }
 
 fn app(clinic: &Clinic) -> Router {
-    UrlRoutes::new()
+    UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<DoctorAppointmentsUrl>()
         .router()
         .unwrap()
@@ -247,12 +252,11 @@ proptest! {
         query in "((patient|page|mode)(=([0-9a-z+=/?:@]|%[0-9A-F]{2}){0,3})?&){0,3}",
     ) {
         let app = app(&Clinic::default());
-        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let printed_path_and_query = format!("/doctors/7/appointments?{query}");
         let another_spelling = format!("/doctors/007/appointments?{query}");
 
-        let at_the_printed_path = runtime.block_on(answer_of_get(&app, &printed_path_and_query));
-        let at_another_spelling = runtime.block_on(answer_of_get(&app, &another_spelling));
+        let at_the_printed_path = answered(answer_of_get(&app, &printed_path_and_query));
+        let at_another_spelling = answered(answer_of_get(&app, &another_spelling));
 
         if at_the_printed_path.status() == StatusCode::OK {
             prop_assert_eq!(at_another_spelling.status(), StatusCode::PERMANENT_REDIRECT);
@@ -359,8 +363,8 @@ impl Get for AppointmentsOfADayUrl {
     type Resource = AppointmentsOfADay;
     type View = AppointmentsOfADayView;
 
-    async fn get(self, _request: &Parts, (): &()) -> AppointmentsOfADay {
-        AppointmentsOfADay { day: self.day }
+    async fn get(self, _request: &Parts, (): &()) -> Result<AppointmentsOfADay, Failure> {
+        Ok(AppointmentsOfADay { day: self.day })
     }
 
     fn present(appointments: AppointmentsOfADay) -> Answer<AppointmentsOfADayView> {
@@ -369,7 +373,7 @@ impl Get for AppointmentsOfADayUrl {
 }
 
 fn app_that_answers_the_appointments_of_a_day() -> Router {
-    UrlRoutes::new()
+    UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<AppointmentsOfADayUrl>()
         .router()
         .unwrap()
@@ -426,7 +430,7 @@ impl Get for DoctorAppointmentsOfAPageUrl {
     type Resource = AppointmentsFound;
     type View = AppointmentsFoundView;
 
-    async fn get(self, request: &Parts, clinic: &Clinic) -> AppointmentsFound {
+    async fn get(self, request: &Parts, clinic: &Clinic) -> Result<AppointmentsFound, Failure> {
         DoctorAppointmentsUrl {
             doctor: self.doctor,
             patient: None,
@@ -443,7 +447,7 @@ impl Get for DoctorAppointmentsOfAPageUrl {
 
 #[test]
 fn two_url_types_at_one_place_are_an_error_wherever_their_query_parameters_are_added() {
-    let router = UrlRoutes::new()
+    let router = UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<DoctorAppointmentsUrl>()
         .route_get_to::<DoctorAppointmentsOfAPageUrl>()
         .router();
@@ -466,7 +470,7 @@ fn two_url_types_at_one_place_are_an_error_wherever_their_query_parameters_are_a
 #[tokio::test]
 async fn a_query_parameter_added_before_the_parameter_of_a_segment_is_read_and_answered() {
     let clinic = Clinic::default();
-    let app = UrlRoutes::new()
+    let app = UrlRoutes::new(ClinicFailurePage)
         .route_get_to::<DoctorAppointmentsOfAPageUrl>()
         .router()
         .unwrap()

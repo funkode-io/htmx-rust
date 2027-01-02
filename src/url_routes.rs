@@ -1,4 +1,4 @@
-use std::{any::type_name, error::Error, fmt, ops::ControlFlow, panic::Location};
+use std::{any::type_name, error::Error, fmt, ops::ControlFlow, panic::Location, sync::Arc};
 
 use axum::{
     Router,
@@ -9,12 +9,13 @@ use axum::{
 };
 
 use crate::{
-    Get, Related, Relation, ResourceUrlAsText, UrlParameters,
+    FailurePage, Get, Related, Relation, ResourceUrlAsText, UrlParameters, failure_page,
     url_pattern::UrlPatternTheCompilerAccepts, way_up::answer_drawn_by,
 };
 
 /// The routes of the URL types an app answers, from which the library builds the app's router.
-pub struct UrlRoutes<S> {
+pub struct UrlRoutes<S, F> {
+    failure_page: Arc<F>,
     routes: Vec<UrlRouteGivenToAxum<S>>,
 }
 
@@ -33,16 +34,77 @@ struct UrlRouteGivenToAxum<S> {
     method_router: MethodRouter<S>,
 }
 
-impl<S> UrlRoutes<S>
+impl<S, F> UrlRoutes<S, F>
 where
     S: Clone + Send + Sync + 'static,
+    F: FailurePage,
 {
-    pub fn new() -> Self {
-        Self { routes: Vec::new() }
+    /// No route yet, and the one page every failure of a use case at these routes is drawn in.
+    ///
+    /// `ClinicFailurePage` is the [`FailurePage`] the app wrote:
+    ///
+    /// ```
+    /// use axum::Router;
+    /// use htmx_rust::{UrlRoutes, UrlRoutesAtOnePlace};
+    /// # use htmx_rust::{FailurePage, Html, Outlet, PublicFailure, View};
+    /// #
+    /// # pub struct ClinicFailurePage;
+    /// #
+    /// # impl FailurePage for ClinicFailurePage {
+    /// #     type FailureView = FailureView;
+    /// #
+    /// #     fn draw_document(&self, outlet: &Outlet) -> Html {
+    /// #         outlet.drawn_inside().cloned().unwrap_or_default()
+    /// #     }
+    /// # }
+    /// #
+    /// # pub struct FailureView(PublicFailure);
+    /// #
+    /// # impl From<PublicFailure> for FailureView {
+    /// #     fn from(public_failure: PublicFailure) -> Self {
+    /// #         Self(public_failure)
+    /// #     }
+    /// # }
+    /// #
+    /// # impl View for FailureView {
+    /// #     fn title(&self) -> String {
+    /// #         self.0.kind().to_string()
+    /// #     }
+    /// #
+    /// #     fn draw(&self, _outlet: &Outlet) -> Html {
+    /// #         Html::trusted(format!("<h1>{}</h1>", self.0.kind()))
+    /// #     }
+    /// # }
+    ///
+    /// # fn main() -> Result<(), UrlRoutesAtOnePlace> {
+    /// let app: Router = UrlRoutes::new(ClinicFailurePage).router()?.with_state(());
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// The library has no failure page of its own, and an app that gives none does not
+    /// compile:
+    ///
+    /// ```compile_fail,E0061
+    /// use axum::Router;
+    /// use htmx_rust::{UrlRoutes, UrlRoutesAtOnePlace};
+    ///
+    /// # fn main() -> Result<(), UrlRoutesAtOnePlace> {
+    /// let app: Router = UrlRoutes::new().router()?.with_state(());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new(failure_page: F) -> Self {
+        Self {
+            failure_page: Arc::new(failure_page),
+            routes: Vec::new(),
+        }
     }
 
     /// GET at a URL of `U` is answered by the controller and the presenter of `U`, with what
-    /// their view draws.
+    /// their view draws. When the use case of the controller fails, it is answered the status
+    /// of the kind of its error ([`Failure::status_code`](crate::Failure::status_code)), with
+    /// the failure drawn in the failure page of these routes and nothing of any other view.
     ///
     /// If the use case's result gives an `up`, that view is drawn inside the view at the `up`
     /// URL. [`drawing_views_inside_one_another`](crate::DrawViewsInsideOneAnother), the last
@@ -63,7 +125,12 @@ where
                 source_location: Location::caller(),
             },
             axum_path: axum_path(&pattern),
-            method_router: routing::get(answer_get::<U>),
+            method_router: routing::get({
+                let failure_page = Arc::clone(&self.failure_page);
+                move |State(state): State<S>, request: Request| {
+                    answer_get::<U, F>(failure_page, state, request)
+                }
+            }),
         });
         self
     }
@@ -97,15 +164,6 @@ where
     }
 }
 
-impl<S> Default for UrlRoutes<S>
-where
-    S: Clone + Send + Sync + 'static,
-{
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// A path as axum writes one: each parameter of a segment is its place among them between
 /// braces, so two paths that are the same but for the types of their parameters and for their
 /// query parameters are written the same.
@@ -136,16 +194,25 @@ fn path_with_the_type_of_each_parameter<Parameters: UrlParameters>(
 }
 
 /// Answers GET at a path axum routed to `U` with what the controller and the presenter of `U`
-/// give, unless the library answers before them.
-async fn answer_get<U: Get>(State(state): State<U::State>, request: Request) -> Response {
+/// give, unless the library answers before them. A failure of the controller's use case is
+/// answered with its status, drawn in `failure_page`.
+async fn answer_get<U: Get, F: FailurePage>(
+    failure_page: Arc<F>,
+    state: U::State,
+    request: Request,
+) -> Response {
     let (mut request, _body) = request.into_parts();
     let url = match url_or_answer_before_the_controller::<U>(&request) {
         ControlFlow::Continue(url) => url,
         ControlFlow::Break(answer_before_the_controller) => return answer_before_the_controller,
     };
-    let resource = url.get(&request, &state).await;
-    let up_url = resource.get_related_url(Relation::UP);
-    answer_drawn_by(&U::present(resource).into_view(), up_url, &mut request)
+    match url.get(&request, &state).await {
+        Ok(resource) => {
+            let up_url = resource.get_related_url(Relation::UP);
+            answer_drawn_by(&U::present(resource).into_view(), up_url, &mut request)
+        }
+        Err(failure) => failure_page::answer_drawn_in(failure_page.as_ref(), failure),
+    }
 }
 
 /// The URL of `U` the request asks for, when its path is the text that URL prints. Otherwise
