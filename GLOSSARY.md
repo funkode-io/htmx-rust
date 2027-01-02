@@ -75,5 +75,5 @@ The one place in a view where another view is drawn: the URL decides which, not 
 _Avoid_: Slot, frame, placeholder
 
 **Failure page**:
-The one page an app has for every failure that is an error: the view of the failure, and the whole document around it, with an outlet where that view is drawn.
+The one page an app has for every failure that is an error. It is only the whole document around the view of the failure, with an outlet where that view is drawn: it does not make that view.
 _Avoid_: Error page, error view, fallback

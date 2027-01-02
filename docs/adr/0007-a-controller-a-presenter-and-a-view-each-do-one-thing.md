@@ -6,7 +6,7 @@ The controller and the presenter of one method at a URL are the two functions of
 
 ## Considered Options
 
-- **A presenter that receives the failure, or its URL**: the kind of the error gives the status and the app's failure page gives its view ([ADR 4](0004-a-failure-is-drawn-where-the-form-was-at-its-up-or-in-the-failure-page-of-the-app.md)), and no use of the URL was found but for a failure.
+- **A presenter that receives the failure, or its URL**: the kind of the error gives the status and the view of a failure is made from its public failure ([ADR 4](0004-a-failure-is-drawn-where-the-form-was-at-its-up-or-in-the-failure-page-of-the-app.md)), and no use of the URL was found but for a failure.
 - **A view that loads what it draws**: it waits, can fail and needs the application's state, so it is not a function of the resources it receives.
 - **The result of the use case handed straight to a view**: enough when one view draws one resource, but something must still choose the status and choose between a redirect and a view.
 - **A controller added as a function at a path**, as in axum: the library would find it in a table for every request, and one that is missing would be found only while the app runs.
