@@ -47,8 +47,12 @@ What answers one method at one URL.
 _Avoid_: Handler, action, endpoint
 
 **Failure**:
-What a controller gives in the place of a resource, one type for every method: it says what happened, and gives all the information the app can provide to fix it. It is one of two things: the error of a use case that failed, whose kind gives the status of the answer, with what it displays and its related URLs, given as a resource gives its own; or a rejected form, with what is wrong with each field and with the form as a whole, and what was typed. It is found at no URL, so it is no resource.
+What a controller gives in the place of a resource, one type for every method: it says what happened, and gives all the information the app can provide to fix it. It is one of two things: the error of a use case that failed, whole, whose kind gives the status of the answer, with its related URLs, given as a resource gives its own; or a rejected form, with what is wrong with each field and with the form as a whole, and what was typed. It is found at no URL, so it is no resource.
 _Avoid_: Error (one of the two things a failure is), exception
+
+**Public failure**:
+The part of a failure that may be disclosed to a user, copied out of it: what its error displays, its kind, whether and when to retry, and its related URLs. It is what the view of a failure is made from.
+_Avoid_: Client failure (reads as a `4xx`), exposed failure (reads as a leak)
 
 **Rejected form**:
 The failure of a form the user can correct: what is wrong with each of its fields, and with the form as a whole. It answers `422` and is drawn where the form was, with what was typed, never in the failure page.
@@ -63,7 +67,7 @@ What a request is answered with: a status, a `Location` when the status needs on
 _Avoid_: Outcome, result
 
 **View**:
-What draws resources as HTML, their state and their URLs, or a failure. It gives the title of the document when it is the innermost view drawn.
+What draws resources as HTML, their state and their URLs, or a public failure. It gives the title of the document when it is the innermost view drawn.
 _Avoid_: Page (the one page is the failure page), screen, section, template. Layout: a layout is how a view arranges its space (columns, a grid, a collapsible panel), which is the app's own markup
 
 **Outlet**:

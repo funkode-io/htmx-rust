@@ -9,6 +9,8 @@ A rejected form answers `422` and is drawn where the form was, in the place of t
 
 The kind of an error gives the status of the answer, in the library: `InvalidInput` `400`, `Unauthorized` `401`, `Forbidden` `403`, `NotFound` `404`, `Conflict` `409`, `BusinessRuleViolation` `422`, `RateLimited` `429`, `Internal` `500`, `Unavailable` and `Busy` `503`. A new kind does not compile until it has a status.
 
+A failure holds the whole error of its use case, and its `Debug` prints all of it, for a developer. What draws a failure receives another type, a public failure (`PublicFailure`): the part of the failure that may be disclosed to a user, copied out of it. That is what the error displays (`Display`), which holds nothing of an internal error, its kind, whether and when to retry, and its related URLs. What an error prints or holds for a developer (`Debug`, `message()`, its context, operation, location or source) is not in a public failure, so none of it can reach a user.
+
 The app gives its routes one failure page for every error: the view of a failure, and the whole document around it, which draws that view in its outlet and writes its title. An app that gives none does not compile, and the library has none of its own ([ADR 3](0003-the-core-emits-no-markup.md)). The failure page is pure, as a view is ([ADR 7](0007-a-controller-a-presenter-and-a-view-each-do-one-thing.md)): it calls no use case, so it is drawn when none of them answers. A document that does not hold what the view of the failure drew answers `500`.
 
 The first failure ends what was being drawn, and its status is the status of the answer. Where an error is drawn depends on its status, and is the same for the error of the URL the client requested and for the error of an `up` of a resource: the same error is drawn the same way whichever URL reached it.
@@ -16,8 +18,6 @@ The first failure ends what was being drawn, and its status is the status of the
 - **A `5xx` or a `429`** is drawn in the failure page, and no other use case is called: the app is failing, or asked for fewer requests.
 - **Any other `4xx`** is drawn in the outlet of the view at its `up`, as a resource is ([ADR 8](0008-the-library-draws-views-inside-one-another.md)): the request was wrong, and the app works, so the views around it can be drawn. One that gives no `up` is drawn in the failure page.
 - **When a use case on the way up of an error fails too**, the first error, with its status, is drawn in the failure page: the views around it cannot be drawn.
-
-A user is shown of an error only what it displays (`Display`), which holds nothing of an internal error. Nothing else it holds for a developer (`Debug`, `message()`, its context, operation, location or source) reaches a user.
 
 HTTP requires a `WWW-Authenticate` header of a `401` ([RFC 9110, section 15.5.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.2)). The layer of the app that signs in adds it: sign-in is the app's ([ADR 5](0005-forms-use-get-and-post-with-http-semantics.md)).
 
@@ -29,6 +29,8 @@ A redirect is not drawn: it is sent to the browser. An empty result is not a fai
 - **A type of failure for each method** (`GetFailure`, `PostFailure`): a GET has forms too, and two types are more to learn.
 - **A type of failure with the type of the form as a parameter**: it reads differently with a form and without one.
 - **A third case beside `Ok` and `Err` in what a controller returns**: `?` works on a type of the library only through `Try`, which stable Rust does not have.
+- **One type for what a controller returns and for what draws a failure**: with the whole error in it, only a comment keeps from a user what is for a developer; with the public part alone, a failure does not hold what caused it. No one name is true of both.
+- **`ClientFailure` or `ExposedFailure` as the name of a public failure**: the first reads as a `4xx` ([RFC 9110, section 15.5](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5), "Client Error 4xx"), the second as a leak.
 - **Every error in the failure page**: a request that was wrong would lose the views around it, though the app works.
 - **A failure page of the library, for an app that gives none**: a new app would work sooner, but the core would write HTML ([ADR 3](0003-the-core-emits-no-markup.md)).
 - **A `401` without `WWW-Authenticate` refused or reported by the library**: a layer adds the header after the library answered, so the library cannot see it.
