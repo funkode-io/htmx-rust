@@ -336,10 +336,6 @@ struct FailurePageThatDrawsNoFailure;
 impl FailurePage for FailurePageThatDrawsNoFailure {
     type FailureView = <ClinicFailurePage as FailurePage>::FailureView;
 
-    fn view_of(&self, failure: PublicFailure) -> Self::FailureView {
-        ClinicFailurePage.view_of(failure)
-    }
-
     fn draw_document(&self, _outlet: &Outlet) -> Html {
         Html::trusted("<html><body><main>Something went wrong</main></body></html>")
     }

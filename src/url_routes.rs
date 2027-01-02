@@ -53,16 +53,18 @@ where
     /// # impl FailurePage for ClinicFailurePage {
     /// #     type FailureView = FailureView;
     /// #
-    /// #     fn view_of(&self, failure: PublicFailure) -> FailureView {
-    /// #         FailureView(failure)
-    /// #     }
-    /// #
     /// #     fn draw_document(&self, outlet: &Outlet) -> Html {
     /// #         outlet.drawn_inside().cloned().unwrap_or_default()
     /// #     }
     /// # }
     /// #
     /// # pub struct FailureView(PublicFailure);
+    /// #
+    /// # impl From<PublicFailure> for FailureView {
+    /// #     fn from(public_failure: PublicFailure) -> Self {
+    /// #         Self(public_failure)
+    /// #     }
+    /// # }
     /// #
     /// # impl View for FailureView {
     /// #     fn title(&self) -> String {

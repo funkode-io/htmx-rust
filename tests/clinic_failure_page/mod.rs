@@ -12,10 +12,6 @@ pub fn in_the_failure_page(title: &str, failure_drawn: &str) -> String {
 impl FailurePage for ClinicFailurePage {
     type FailureView = FailureView;
 
-    fn view_of(&self, failure: PublicFailure) -> FailureView {
-        FailureView(failure)
-    }
-
     fn draw_document(&self, outlet: &Outlet) -> Html {
         Html::trusted(in_the_failure_page(
             outlet.title_of_innermost_view(),
@@ -25,6 +21,12 @@ impl FailurePage for ClinicFailurePage {
 }
 
 pub struct FailureView(PublicFailure);
+
+impl From<PublicFailure> for FailureView {
+    fn from(public_failure: PublicFailure) -> Self {
+        Self(public_failure)
+    }
+}
 
 impl View for FailureView {
     fn title(&self) -> String {
