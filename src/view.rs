@@ -1,7 +1,8 @@
 use crate::Html;
 
 /// What draws the resources it holds as HTML: their state and their URLs. The view of a
-/// failure holds that failure in their place ([`FailurePage`](crate::FailurePage)).
+/// failure holds in their place what a user may be shown of it
+/// ([`PublicFailure`](crate::PublicFailure)).
 ///
 /// It draws only itself. The library draws views one inside another: a view says where the
 /// view inside it goes, its outlet, and what it draws there when no view is inside it.

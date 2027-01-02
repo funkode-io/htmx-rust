@@ -13,8 +13,8 @@ use axum::{
 };
 use clinic_failure_page::{ClinicFailurePage, in_the_failure_page};
 use htmx_rust::{
-    Answer, Failure, FailurePage, Get, Html, Outlet, Related, Resource, ResourceUrl, UrlPattern,
-    UrlRoutes, View,
+    Answer, Failure, FailurePage, Get, Html, Outlet, PublicFailure, Related, Resource, ResourceUrl,
+    UrlPattern, UrlRoutes, View,
     actionable_error::{Error, ErrorKind, ErrorStatus},
 };
 use proptest::prelude::*;
@@ -209,11 +209,49 @@ fn a_failure_of_an_error_whose_every_retry_failed_says_so() {
 }
 
 #[test]
-fn a_failure_prints_nothing_its_error_holds_for_a_developer_with_display_or_with_debug() {
+fn debug_of_a_failure_prints_the_message_context_operation_and_source_of_its_error() {
     let failure = Failure::from(an_internal_error_with_what_only_a_developer_knows());
 
-    let displayed = failure.to_string();
-    let debugged = format!("{failure:?} {failure:#?}");
+    let debugged = format!("{failure:?}");
+
+    for known_only_to_a_developer in KNOWN_ONLY_TO_A_DEVELOPER {
+        assert!(debugged.contains(known_only_to_a_developer), "{debugged}");
+    }
+}
+
+#[test]
+fn a_public_failure_gives_the_kind_of_the_error_of_its_failure() {
+    let failure = Failure::from(Error::not_found("the doctor was not found"));
+
+    let public_failure = PublicFailure::from(failure);
+
+    assert_eq!(public_failure.kind(), ErrorKind::NotFound);
+}
+
+#[test]
+fn a_public_failure_gives_whether_and_when_to_retry_as_its_failure_does() {
+    let in_a_minute = Duration::from_secs(60);
+    let failure =
+        Failure::from(Error::unavailable("the clinic is closed").with_retry_after(in_a_minute));
+
+    let public_failure = PublicFailure::from(failure);
+
+    assert_eq!(
+        public_failure.error_status(),
+        ErrorStatus::Temporary {
+            retry_after: Some(in_a_minute)
+        }
+    );
+}
+
+#[test]
+fn a_public_failure_prints_nothing_the_error_holds_for_a_developer_with_display_or_with_debug() {
+    let public_failure = PublicFailure::from(Failure::from(
+        an_internal_error_with_what_only_a_developer_knows(),
+    ));
+
+    let displayed = public_failure.to_string();
+    let debugged = format!("{public_failure:?} {public_failure:#?}");
 
     assert_eq!(displayed, "Internal server error");
     assert!(debugged.contains("Internal server error"), "{debugged}");
@@ -243,7 +281,7 @@ async fn a_failure_is_drawn_by_its_view_in_the_outlet_of_the_failure_page_under_
 
 #[cfg(feature = "maud")]
 #[tokio::test]
-async fn a_view_drawn_with_maud_shows_what_a_failure_displays_as_text() {
+async fn a_view_drawn_with_maud_shows_what_a_public_failure_displays_as_text() {
     let clinic = Clinic::that_fails_to_find_a_doctor_with(|| {
         Error::not_found("no doctor <b>\"Ada\"</b> & 'Bo'")
     });
@@ -298,7 +336,7 @@ struct FailurePageThatDrawsNoFailure;
 impl FailurePage for FailurePageThatDrawsNoFailure {
     type FailureView = <ClinicFailurePage as FailurePage>::FailureView;
 
-    fn view_of(&self, failure: Failure) -> Self::FailureView {
+    fn view_of(&self, failure: PublicFailure) -> Self::FailureView {
         ClinicFailurePage.view_of(failure)
     }
 
@@ -334,23 +372,23 @@ const A_MESSAGE_WITH_WHAT_HTML_READS_AS_MARKUP: &str = "[a-z]{12,24}[a-z <>&\"']
 
 proptest! {
     #[test]
-    fn a_failure_displays_what_its_error_displays_as_it_was_written_whatever_its_kind_and_its_message(
+    fn a_public_failure_displays_what_the_error_displays_as_it_was_written_whatever_its_kind_and_its_message(
         (kind, _status_of_the_kind) in a_kind_and_its_status(),
         message in A_MESSAGE_WITH_WHAT_HTML_READS_AS_MARKUP,
     ) {
         let displayed_by_the_error = Error::new(kind, message.clone()).to_string();
 
-        let failure = Failure::from(Error::new(kind, message));
+        let public_failure = PublicFailure::from(Failure::from(Error::new(kind, message)));
 
-        prop_assert_eq!(failure.to_string(), displayed_by_the_error);
+        prop_assert_eq!(public_failure.to_string(), displayed_by_the_error);
     }
 
     #[test]
-    fn what_a_failure_displays_is_drawn_whatever_its_kind_and_its_message(
+    fn what_a_public_failure_displays_is_drawn_whatever_the_kind_and_the_message_of_the_error(
         (kind, _status_of_the_kind) in a_kind_and_its_status(),
         message in A_MESSAGE_THAT_HTML_READS_AS_TEXT,
     ) {
-        let displayed = Failure::from(Error::new(kind, message.clone())).to_string();
+        let displayed = PublicFailure::from(Failure::from(Error::new(kind, message.clone()))).to_string();
 
         let html = html_answered_for_the_doctor_it_fails_to_find_with(kind, &message);
 

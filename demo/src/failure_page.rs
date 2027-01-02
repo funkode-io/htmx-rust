@@ -1,4 +1,4 @@
-use htmx_rust::{Failure, FailurePage, Html, Outlet, View};
+use htmx_rust::{FailurePage, Html, Outlet, PublicFailure, View};
 use maud::html;
 
 use crate::layout::document;
@@ -10,7 +10,7 @@ pub struct ClinicFailurePage {
 impl FailurePage for ClinicFailurePage {
     type FailureView = FailureView;
 
-    fn view_of(&self, failure: Failure) -> FailureView {
+    fn view_of(&self, failure: PublicFailure) -> FailureView {
         FailureView(failure)
     }
 
@@ -28,7 +28,7 @@ impl FailurePage for ClinicFailurePage {
     }
 }
 
-pub struct FailureView(Failure);
+pub struct FailureView(PublicFailure);
 
 impl View for FailureView {
     fn title(&self) -> String {

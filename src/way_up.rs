@@ -45,14 +45,14 @@ pub const MOST_VIEWS_ONE_INSIDE_ANOTHER: usize = 16;
 /// ```
 /// use axum::Router;
 /// use htmx_rust::{DrawViewsInsideOneAnother, UrlRoutes};
-/// # use htmx_rust::{Failure, FailurePage, Html, Outlet, View};
+/// # use htmx_rust::{FailurePage, Html, Outlet, PublicFailure, View};
 /// #
 /// # pub struct ClinicFailurePage;
 /// #
 /// # impl FailurePage for ClinicFailurePage {
 /// #     type FailureView = FailureView;
 /// #
-/// #     fn view_of(&self, failure: Failure) -> FailureView {
+/// #     fn view_of(&self, failure: PublicFailure) -> FailureView {
 /// #         FailureView(failure)
 /// #     }
 /// #
@@ -61,7 +61,7 @@ pub const MOST_VIEWS_ONE_INSIDE_ANOTHER: usize = 16;
 /// #     }
 /// # }
 /// #
-/// # pub struct FailureView(Failure);
+/// # pub struct FailureView(PublicFailure);
 /// #
 /// # impl View for FailureView {
 /// #     fn title(&self) -> String {

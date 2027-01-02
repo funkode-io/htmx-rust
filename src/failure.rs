@@ -3,22 +3,18 @@ use std::fmt;
 use actionable_error::{Error, ErrorKind, ErrorStatus};
 use axum::http::StatusCode;
 
-/// What a controller returns in the place of its resource: it says what happened, and gives
-/// all the information the app can provide to fix it. Today it is the error of a use case
-/// that failed, and `?` makes one from an [`Error`]; it gives no related URL yet, and it is
-/// never a rejected form. It is found at no URL, so it is no [`Resource`](crate::Resource).
+/// What a controller returns in the place of its resource, with the whole error of the use
+/// case that failed: `?` makes one from an [`Error`], and `Debug` prints all the error holds,
+/// for a developer. It is found at no URL, so it is no [`Resource`](crate::Resource). It gives
+/// no related URL yet, and it is never a rejected form.
 ///
-/// What draws a failure reaches only what is safe to show a user and helps them recover:
-/// what the failure displays (`Display`), which holds nothing of an internal error, its
-/// [kind](Failure::kind), and [whether and when to retry](Failure::error_status). What the error
-/// holds for a developer ([`Error::message`], its context, operation, source and location)
-/// cannot be reached from a failure.
+/// What a user may be shown of it is a [`PublicFailure`].
 ///
 /// ```
 /// use htmx_rust::{Failure, actionable_error::{Error, ErrorKind, ErrorStatus}};
 ///
 /// fn find_doctor(doctor: u64) -> Result<&'static str, Error> {
-///     Err(Error::not_found(format!("doctor {doctor} was not found")))
+///     Err(Error::not_found(format!("doctor {doctor} was not found")).with_operation("find_doctor"))
 /// }
 ///
 /// fn name_of_doctor(doctor: u64) -> Result<&'static str, Failure> {
@@ -28,26 +24,17 @@ use axum::http::StatusCode;
 /// let failure = name_of_doctor(99).unwrap_err();
 ///
 /// assert_eq!(failure.status_code(), 404);
-/// assert_eq!(failure.to_string(), "doctor 99 was not found");
 /// assert_eq!(failure.kind(), ErrorKind::NotFound);
 /// assert_eq!(failure.error_status(), ErrorStatus::Permanent);
+/// assert!(format!("{failure:?}").contains("find_doctor"));
 /// ```
-///
-/// The error a failure holds is out of reach:
-///
-/// ```compile_fail,E0616
-/// use htmx_rust::{Failure, actionable_error::Error};
-///
-/// let failure = Failure::from(Error::internal("no row for doctor 7 in table doctors"));
-///
-/// failure.error.message();
-/// ```
+#[derive(Debug)]
 pub struct Failure {
     error: Error,
 }
 
 impl Failure {
-    /// The kind of the error, which says what a user can do about it.
+    /// The kind of the error.
     pub fn kind(&self) -> ErrorKind {
         self.error.kind()
     }
@@ -112,43 +99,85 @@ impl From<Error> for Failure {
     }
 }
 
-/// What the error prints for a user, which holds nothing of an internal error.
+/// The part of a [`Failure`] that may be disclosed to a user: what its error displays
+/// (`Display`), which holds nothing of an internal error, the kind of the error, and whether
+/// and when to retry. It holds nothing of the cause, so `Debug` prints all it holds.
 ///
 /// ```
-/// use htmx_rust::{Failure, actionable_error::Error};
+/// use htmx_rust::{Failure, PublicFailure, actionable_error::{Error, ErrorKind, ErrorStatus}};
 ///
-/// let failure = Failure::from(Error::internal("no row for doctor 7 in table doctors"));
+/// let no_row = Error::internal("no row for doctor 7 in table doctors").with_operation("find_doctor");
 ///
-/// assert_eq!(failure.to_string(), "Internal server error");
+/// let public_failure = PublicFailure::from(Failure::from(no_row));
+///
+/// assert_eq!(public_failure.to_string(), "Internal server error");
+/// assert_eq!(public_failure.kind(), ErrorKind::Internal);
+/// assert_eq!(public_failure.error_status(), ErrorStatus::Permanent);
+/// assert_eq!(
+///     format!("{public_failure:?}"),
+///     "PublicFailure { kind: \u{1F4A5} Internal Error, error_status: \u{1F6D1} Permanent, \
+///      retry_after: None, displays: \"Internal server error\" }"
+/// );
 /// ```
-impl fmt::Display for Failure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.error, formatter)
+///
+/// No way leads from it to what the error holds for a developer:
+///
+/// ```compile_fail,E0599
+/// use htmx_rust::{Failure, PublicFailure, actionable_error::Error};
+///
+/// let no_row = Error::internal("no row for doctor 7 in table doctors");
+///
+/// PublicFailure::from(Failure::from(no_row)).message();
+/// ```
+#[derive(Clone, PartialEq, Eq)]
+pub struct PublicFailure {
+    kind: ErrorKind,
+    error_status: ErrorStatus,
+    what_the_error_displays: String,
+}
+
+impl PublicFailure {
+    /// The kind of the error, which says what a user can do about it.
+    pub fn kind(&self) -> ErrorKind {
+        self.kind
+    }
+
+    /// Whether the same request is worth sending again: not when the error is permanent, after
+    /// the wait the use case gave when it is temporary, and later when every retry already made
+    /// failed.
+    pub fn error_status(&self) -> ErrorStatus {
+        self.error_status
     }
 }
 
-/// Only what a failure gives what draws it, and `..` for what the error holds for a developer,
-/// which is left out.
-///
-/// ```
-/// use htmx_rust::{Failure, actionable_error::Error};
-///
-/// let failure = Failure::from(Error::internal("no row for doctor 7 in table doctors"));
-///
-/// assert_eq!(
-///     format!("{failure:?}"),
-///     "Failure { kind: \u{1F4A5} Internal Error, error_status: \u{1F6D1} Permanent, \
-///      retry_after: None, displays: \"Internal server error\", .. }"
-/// );
-/// ```
-impl fmt::Debug for Failure {
+impl From<Failure> for PublicFailure {
+    fn from(failure: Failure) -> Self {
+        Self {
+            kind: failure.error.kind(),
+            error_status: failure.error.status(),
+            what_the_error_displays: failure.error.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for PublicFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.what_the_error_displays)
+    }
+}
+
+impl fmt::Debug for PublicFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let retry_after = match self.error_status {
+            ErrorStatus::Temporary { retry_after } => retry_after,
+            ErrorStatus::Permanent | ErrorStatus::RetryExhausted => None,
+        };
         formatter
-            .debug_struct("Failure")
-            .field("kind", &self.kind())
-            .field("error_status", &self.error_status())
-            .field("retry_after", &self.error.retry_after())
-            .field("displays", &self.to_string())
-            .finish_non_exhaustive()
+            .debug_struct("PublicFailure")
+            .field("kind", &self.kind)
+            .field("error_status", &self.error_status)
+            .field("retry_after", &retry_after)
+            .field("displays", &self.what_the_error_displays)
+            .finish()
     }
 }
