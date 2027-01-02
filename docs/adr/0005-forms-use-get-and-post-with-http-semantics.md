@@ -2,7 +2,7 @@
 
 A form is the hypermedia control for everything a link cannot do. GET is for safe requests: a search or filter form is a link whose query string comes from its fields. POST is for everything unsafe, sent to a URL like any other ([ADR 2](0002-a-url-is-a-type-that-locates-a-resource.md)), where a controller answers it. The answer has HTTP's own meanings: `201 Created` with a `Location` header and a body that links to the new resource, `303 See Other` to a URL, or `422` with the form and what is wrong with it. The HTML of a resource or of a rejected form is drawn in the place of the view that holds the form, so the result is the same with and without JavaScript; an error of a use case is drawn where [ADR 4](0004-a-failure-is-drawn-where-the-form-was-at-its-up-or-in-the-failure-page-of-the-app.md) says.
 
-That `422` is a rejected form ([ADR 4](0004-a-failure-is-drawn-where-the-form-was-at-its-up-or-in-the-failure-page-of-the-app.md)), drawn with what was typed. A GET rejects its form as a POST does, with the same answer: the fields of a search form are the query of its URL.
+A GET rejects its form as a POST does, with the same answer: the fields of a search form are the query of its URL.
 
 ## Considered Options
 
